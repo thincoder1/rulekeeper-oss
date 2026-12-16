@@ -1,0 +1,76 @@
+# RuleKeeper rule for one money method.
+# The examples were recorded by running the code on boundary inputs. They are not written by AI.
+#
+# To decide, set status and fill in decision:
+#   approved  the examples are correct; any change to them fails the generated check
+#   unknown   not sure; current behavior stays locked until someone decides
+#   bug       the examples show wrong behavior; needs second-approver (a different person)
+id: "minibank.money.FeeCalculator.wireTransferFee(BigDecimal)"
+source: "minibank/money/FeeCalculator.java:31"
+status: unknown   # draft | approved | unknown | bug
+sentence: "Wire fee is 0.5% of the amount, rounded half-up to cents, never less than $5.00 or more than $50.00."   # the rule in plain English
+decision:
+  by: "demo setup (Claude), not a person's approval"
+  at: "2026-12-15"   # date, for example 2026-12-16
+  reason: "Demo data. No person has reviewed these examples yet, so they are locked as unknown."
+  second-approver: ""   # required for bug
+properties:   # optional; each one is checked against every example
+  rounding: "HALF_UP"   # for example HALF_UP; must match the source
+  scale: 2   # every numeric result has exactly this many decimal places
+  minimum: "5.00"
+  maximum: "50.00"
+  never-negative: false
+  never-decreases-in: "amount"   # an input name: raising only that input never lowers the result
+examples:
+  - inputs: {amount: "1000.00"}
+    result: "5.00"
+  - inputs: {amount: "-10.005"}
+    result: "throws IllegalArgumentException: amount must be positive"
+  - inputs: {amount: "-5.01"}
+    result: "throws IllegalArgumentException: amount must be positive"
+  - inputs: {amount: "-5.00"}
+    result: "throws IllegalArgumentException: amount must be positive"
+  - inputs: {amount: "-4.99"}
+    result: "throws IllegalArgumentException: amount must be positive"
+  - inputs: {amount: "-0.01"}
+    result: "throws IllegalArgumentException: amount must be positive"
+  - inputs: {amount: "0"}
+    result: "throws IllegalArgumentException: amount must be positive"
+  - inputs: {amount: "0.005"}
+    result: "5.00"
+  - inputs: {amount: "0.01"}
+    result: "5.00"
+  - inputs: {amount: "0.015"}
+    result: "5.00"
+  - inputs: {amount: "1.00"}
+    result: "5.00"
+  - inputs: {amount: "10.005"}
+    result: "5.00"
+  - inputs: {amount: "999.995"}
+    result: "5.00"
+  - inputs: {amount: "1001.00"}
+    result: "5.01"
+  - inputs: {amount: "2501.00"}
+    result: "12.51"
+  - inputs: {amount: "9999.99"}
+    result: "50.00"
+  - inputs: {amount: "10000.00"}
+    result: "50.00"
+  - inputs: {amount: "10000.01"}
+    result: "50.00"
+  - inputs: {amount: "1000000.00"}
+    result: "50.00"
+  - inputs: {amount: "-0.005"}
+    result: "throws IllegalArgumentException: amount must be positive"
+  - inputs: {amount: "4.99"}
+    result: "5.00"
+  - inputs: {amount: "5.00"}
+    result: "5.00"
+  - inputs: {amount: "5.01"}
+    result: "5.00"
+  - inputs: {amount: "49.99"}
+    result: "5.00"
+  - inputs: {amount: "50.00"}
+    result: "5.00"
+  - inputs: {amount: "50.01"}
+    result: "5.00"

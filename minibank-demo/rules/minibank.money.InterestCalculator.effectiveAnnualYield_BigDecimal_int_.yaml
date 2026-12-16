@@ -1,0 +1,120 @@
+# RuleKeeper rule for one money method.
+# The examples were recorded by running the code on boundary inputs. They are not written by AI.
+#
+# To decide, set status and fill in decision:
+#   approved  the examples are correct; any change to them fails the generated check
+#   unknown   not sure; current behavior stays locked until someone decides
+#   bug       the examples show wrong behavior; needs second-approver (a different person)
+id: "minibank.money.InterestCalculator.effectiveAnnualYield(BigDecimal,int)"
+source: "minibank/money/InterestCalculator.java:36"
+status: unknown   # draft | approved | unknown | bug
+sentence: ""   # the rule in plain English
+decision:
+  by: "demo setup (Claude), not a person's approval"
+  at: "2026-12-15"   # date, for example 2026-12-16
+  reason: "Demo data. No person has reviewed these examples yet, so they are locked as unknown."
+  second-approver: ""   # required for bug
+properties:   # optional; each one is checked against every example
+  rounding: "HALF_EVEN"   # for example HALF_UP; must match the source
+  scale: 4   # every numeric result has exactly this many decimal places
+  minimum: ""
+  maximum: ""
+  never-negative: false
+  never-decreases-in: ""   # an input name: raising only that input never lowers the result
+examples:
+  - inputs: {annualRatePercent: "4.93", days: "12"}
+    result: "5.0429"
+  - inputs: {annualRatePercent: "0", days: "12"}
+    result: "0.0000"
+  - inputs: {annualRatePercent: "0.01", days: "12"}
+    result: "0.0100"
+  - inputs: {annualRatePercent: "0.25", days: "12"}
+    result: "0.2503"
+  - inputs: {annualRatePercent: "5.00", days: "12"}
+    result: "5.1162"
+  - inputs: {annualRatePercent: "19.99", days: "12"}
+    result: "21.9271"
+  - inputs: {annualRatePercent: "4.93", days: "-1"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "4.93", days: "0"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "4.93", days: "1"}
+    result: "4.9300"
+  - inputs: {annualRatePercent: "4.93", days: "2"}
+    result: "4.9908"
+  - inputs: {annualRatePercent: "4.93", days: "30"}
+    result: "5.0493"
+  - inputs: {annualRatePercent: "4.93", days: "60"}
+    result: "5.0514"
+  - inputs: {annualRatePercent: "4.93", days: "360"}
+    result: "5.0532"
+  - inputs: {annualRatePercent: "0", days: "-1"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "0.01", days: "-1"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "0.25", days: "-1"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "5.00", days: "-1"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "19.99", days: "-1"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "0", days: "0"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "0.01", days: "0"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "0.25", days: "0"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "5.00", days: "0"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "19.99", days: "0"}
+    result: "throws IllegalArgumentException: days must be positive"
+  - inputs: {annualRatePercent: "0", days: "1"}
+    result: "0.0000"
+  - inputs: {annualRatePercent: "0.01", days: "1"}
+    result: "0.0100"
+  - inputs: {annualRatePercent: "0.25", days: "1"}
+    result: "0.2500"
+  - inputs: {annualRatePercent: "5.00", days: "1"}
+    result: "5.0000"
+  - inputs: {annualRatePercent: "19.99", days: "1"}
+    result: "19.9900"
+  - inputs: {annualRatePercent: "0", days: "2"}
+    result: "0.0000"
+  - inputs: {annualRatePercent: "0.01", days: "2"}
+    result: "0.0100"
+  - inputs: {annualRatePercent: "0.25", days: "2"}
+    result: "0.2502"
+  - inputs: {annualRatePercent: "5.00", days: "2"}
+    result: "5.0625"
+  - inputs: {annualRatePercent: "19.99", days: "2"}
+    result: "20.9890"
+  - inputs: {annualRatePercent: "0", days: "30"}
+    result: "0.0000"
+  - inputs: {annualRatePercent: "0.01", days: "30"}
+    result: "0.0100"
+  - inputs: {annualRatePercent: "0.25", days: "30"}
+    result: "0.2503"
+  - inputs: {annualRatePercent: "5.00", days: "30"}
+    result: "5.1227"
+  - inputs: {annualRatePercent: "19.99", days: "30"}
+    result: "22.0471"
+  - inputs: {annualRatePercent: "0", days: "60"}
+    result: "0.0000"
+  - inputs: {annualRatePercent: "0.01", days: "60"}
+    result: "0.0100"
+  - inputs: {annualRatePercent: "0.25", days: "60"}
+    result: "0.2503"
+  - inputs: {annualRatePercent: "5.00", days: "60"}
+    result: "5.1249"
+  - inputs: {annualRatePercent: "19.99", days: "60"}
+    result: "22.0875"
+  - inputs: {annualRatePercent: "0", days: "360"}
+    result: "0.0000"
+  - inputs: {annualRatePercent: "0.01", days: "360"}
+    result: "0.0100"
+  - inputs: {annualRatePercent: "0.25", days: "360"}
+    result: "0.2503"
+  - inputs: {annualRatePercent: "5.00", days: "360"}
+    result: "5.1267"
+  - inputs: {annualRatePercent: "19.99", days: "360"}
+    result: "22.1213"

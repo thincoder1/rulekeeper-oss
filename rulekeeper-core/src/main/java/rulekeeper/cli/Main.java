@@ -11,7 +11,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import java.util.TreeMap;
+
 import rulekeeper.report.ReportWriter;
+import rulekeeper.rules.CheckGenerator;
+import rulekeeper.rules.Rule;
+import rulekeeper.rules.RuleDrafter;
+import rulekeeper.rules.RuleFile;
+import rulekeeper.rules.RuleValidator;
 import rulekeeper.sample.BehaviorDiff;
 import rulekeeper.sample.BehaviorSampler;
 import rulekeeper.sample.ExampleTable;
@@ -25,9 +32,11 @@ import rulekeeper.scan.MoneyScanner;
  * rulekeeper scan   --src &lt;dir&gt; [--out &lt;dir&gt;]
  * rulekeeper sample --src &lt;dir&gt; --classes &lt;dir&gt;[{path separator}&lt;dir&gt;...] --out &lt;dir&gt; [--max-cases 60]
  * rulekeeper diff   --baseline &lt;examples dir&gt; --current &lt;examples dir&gt; [--out &lt;file.md&gt;]
+ * rulekeeper rules  --src &lt;dir&gt; --classes &lt;dir&gt; --rules &lt;dir&gt; [--max-cases 60]
+ * rulekeeper checks --src &lt;dir&gt; --rules &lt;dir&gt; --out &lt;test source dir&gt;
  * </pre>
  *
- * Exit codes: 0 success, 1 behavior changed (diff), 2 usage or input error.
+ * Exit codes: 0 success, 1 behavior changed (diff), 2 usage or input error, 3 invalid rules (checks).
  */
 public final class Main {
 
@@ -46,6 +55,8 @@ public final class Main {
                 case "scan" -> scan(options);
                 case "sample" -> sample(options);
                 case "diff" -> diff(options);
+                case "rules" -> rules(options);
+                case "checks" -> checks(options);
                 default -> {
                     System.err.println("Unknown command: " + args[0] + "\n\n" + usage());
                     yield 2;
@@ -80,20 +91,127 @@ public final class Main {
         int maxCases = Integer.parseInt(options.getOrDefault("--max-cases", "60"));
 
         List<MethodFinding> findings = new MoneyScanner().scan(src);
-        List<URL> urls = new ArrayList<>();
-        for (String entry : classes.split(File.pathSeparator)) {
-            urls.add(Path.of(entry).toUri().toURL());
-        }
-        List<ExampleTable> tables;
-        try (URLClassLoader loader = new URLClassLoader(urls.toArray(URL[]::new), Main.class.getClassLoader())) {
-            tables = new BehaviorSampler(loader, maxCases).sampleAll(findings);
-        }
+        List<ExampleTable> tables = sampleAll(findings, classes, maxCases);
         ReportWriter.write(out, findings, tables);
         long sampled = tables.stream().filter(ExampleTable::sampled).count();
         long rows = tables.stream().mapToLong(t -> t.rows().size()).sum();
         System.out.printf("Found %d money methods; sampled %d with %d recorded examples. Report: %s%n",
                 findings.size(), sampled, rows, out.resolve("report.md"));
         return 0;
+    }
+
+    private static List<ExampleTable> sampleAll(List<MethodFinding> findings, String classes, int maxCases) throws Exception {
+        List<URL> urls = new ArrayList<>();
+        for (String entry : classes.split(File.pathSeparator)) {
+            urls.add(Path.of(entry).toUri().toURL());
+        }
+        try (URLClassLoader loader = new URLClassLoader(urls.toArray(URL[]::new), Main.class.getClassLoader())) {
+            return new BehaviorSampler(loader, maxCases).sampleAll(findings);
+        }
+    }
+
+    private static int rules(Map<String, String> options) throws Exception {
+        Path src = required(options, "--src");
+        String classes = options.get("--classes");
+        if (classes == null) {
+            throw new IllegalArgumentException("Missing --classes (the compiled classes folder, e.g. target/classes)");
+        }
+        Path rulesDir = required(options, "--rules", false);
+        int maxCases = Integer.parseInt(options.getOrDefault("--max-cases", "60"));
+        List<ExampleTable> tables = sampleAll(new MoneyScanner().scan(src), classes, maxCases);
+        RuleDrafter.Result r = RuleDrafter.draft(rulesDir, tables);
+        System.out.printf("Rules in %s: %d new drafts, %d drafts refreshed, %d decided rules left as they are.%n",
+                rulesDir, r.created().size(), r.refreshed().size(), r.decidedUntouched().size());
+        if (!r.notSampled().isEmpty()) {
+            System.out.println("\nNo rule drafted (method not run):");
+            r.notSampled().forEach(line -> System.out.println("  - " + line));
+        }
+        if (!r.noLongerFound().isEmpty()) {
+            System.out.println("\nRule files whose method was not found or not sampled this time (a person must review them):");
+            r.noLongerFound().forEach(id -> System.out.println("  - " + id));
+        }
+        return 0;
+    }
+
+    private static int checks(Map<String, String> options) throws Exception {
+        Path src = required(options, "--src");
+        Path rulesDir = required(options, "--rules");
+        Path out = required(options, "--out", false);
+        Map<String, MethodFinding> byId = new HashMap<>();
+        for (MethodFinding f : new MoneyScanner().scan(src)) {
+            byId.put(f.id(), f);
+        }
+        Map<Path, Rule> rules = RuleFile.readAll(rulesDir);
+        List<String> invalid = new ArrayList<>();
+        List<String> skipped = new ArrayList<>();
+        Map<Path, String> files = new TreeMap<>();
+        int approved = 0;
+        int unknown = 0;
+        for (Map.Entry<Path, Rule> entry : rules.entrySet()) {
+            Rule rule = entry.getValue();
+            String fileName = entry.getKey().getFileName().toString();
+            MethodFinding finding = byId.get(rule.id());
+            List<String> problems = RuleValidator.validate(rule, finding);
+            if (!problems.isEmpty()) {
+                if (rule.status() == Rule.Status.DRAFT) {
+                    skipped.add(rule.id() + ": draft (also: " + String.join("; ", problems) + ")");
+                } else {
+                    problems.forEach(p -> invalid.add(fileName + ": " + p));
+                }
+                continue;
+            }
+            CheckGenerator.Generated g = CheckGenerator.generate(rule, fileName, finding);
+            if (!g.generated()) {
+                skipped.add(rule.id() + ": " + g.skipReason());
+                continue;
+            }
+            files.put(out.resolve(g.relativePath()), g.source());
+            if (rule.status() == Rule.Status.APPROVED) {
+                approved++;
+            } else {
+                unknown++;
+            }
+        }
+        if (!invalid.isEmpty()) {
+            System.err.println("No checks written: these rules are not valid.\n");
+            invalid.forEach(line -> System.err.println("  - " + line));
+            return 3;
+        }
+        int removed = removeStale(out, files.keySet());
+        for (Map.Entry<Path, String> f : files.entrySet()) {
+            Files.createDirectories(f.getKey().getParent());
+            Files.writeString(f.getKey(), f.getValue(), StandardCharsets.UTF_8);
+        }
+        System.out.printf("Wrote %d checks to %s (%d approved, %d unknown: current behavior locked). Removed %d stale checks.%n",
+                files.size(), out, approved, unknown, removed);
+        if (!skipped.isEmpty()) {
+            System.out.println("\nNo check for:");
+            skipped.forEach(line -> System.out.println("  - " + line));
+        }
+        return 0;
+    }
+
+    /** Deletes generated check files (recognised by their first line) that this run did not produce. */
+    private static int removeStale(Path out, java.util.Set<Path> keep) throws Exception {
+        if (!Files.isDirectory(out)) {
+            return 0;
+        }
+        List<Path> candidates;
+        try (var walk = Files.walk(out)) {
+            candidates = walk.filter(p -> p.getFileName().toString().endsWith("_RuleCheckTest.java")).sorted().toList();
+        }
+        int removed = 0;
+        for (Path p : candidates) {
+            if (keep.contains(p)) {
+                continue;
+            }
+            List<String> lines = Files.readAllLines(p, StandardCharsets.UTF_8);
+            if (!lines.isEmpty() && lines.get(0).startsWith(CheckGenerator.MARKER)) {
+                Files.delete(p);
+                removed++;
+            }
+        }
+        return removed;
     }
 
     private static int diff(Map<String, String> options) throws Exception {
@@ -142,10 +260,14 @@ public final class Main {
                   rulekeeper scan   --src <dir> [--out <dir>]
                   rulekeeper sample --src <dir> --classes <dir> --out <dir> [--max-cases 60]
                   rulekeeper diff   --baseline <examples dir> --current <examples dir> [--out <file.md>]
+                  rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
+                  rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
 
                 scan    finds money methods and classifies them (pure, side effects, nondeterministic)
                 sample  also runs the pure ones on boundary inputs and records example tables
                 diff    compares two recorded runs; exits 1 if any recorded behavior changed
+                rules   writes a draft rule file per sampled method; never changes a decided rule
+                checks  turns approved and unknown rules into plain JUnit 5 tests; exits 3 if a rule is invalid
                 """;
     }
 

@@ -1,0 +1,142 @@
+# RuleKeeper rule for one money method.
+# The examples were recorded by running the code on boundary inputs. They are not written by AI.
+#
+# To decide, set status and fill in decision:
+#   approved  the examples are correct; any change to them fails the generated check
+#   unknown   not sure; current behavior stays locked until someone decides
+#   bug       the examples show wrong behavior; needs second-approver (a different person)
+id: "minibank.money.LoanCalculator.payment(BigDecimal,BigDecimal,int,int)"
+source: "minibank/money/LoanCalculator.java:30"
+status: draft   # draft | approved | unknown | bug
+sentence: ""   # the rule in plain English
+decision:
+  by: ""
+  at: ""   # date, for example 2026-12-16
+  reason: ""
+  second-approver: ""   # required for bug
+properties:   # optional; each one is checked against every example
+  rounding: ""   # for example HALF_UP; must match the source
+  scale: ""   # every numeric result has exactly this many decimal places
+  minimum: ""
+  maximum: ""
+  never-negative: false
+  never-decreases-in: ""   # an input name: raising only that input never lowers the result
+examples:
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "85.58"
+  - inputs: {principal: "-10.005", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "-5.01", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "-5.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "-4.99", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "-0.01", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "0", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "0.005", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "0.00"
+  - inputs: {principal: "0.01", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "0.00"
+  - inputs: {principal: "0.015", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "0.00"
+  - inputs: {principal: "1.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "0.09"
+  - inputs: {principal: "10.005", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "0.86"
+  - inputs: {principal: "999.995", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "85.57"
+  - inputs: {principal: "1001.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "85.66"
+  - inputs: {principal: "2501.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "214.02"
+  - inputs: {principal: "9999.99", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "855.75"
+  - inputs: {principal: "10000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "855.75"
+  - inputs: {principal: "10000.01", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "855.75"
+  - inputs: {principal: "1000000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "85575.41"
+  - inputs: {principal: "99.99", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "8.56"
+  - inputs: {principal: "100", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "8.56"
+  - inputs: {principal: "100.01", annualRatePercent: "4.93", periods: "12", periodsPerYear: "12"}
+    result: "8.56"
+  - inputs: {principal: "1000.00", annualRatePercent: "0", periods: "12", periodsPerYear: "12"}
+    result: "83.33"
+  - inputs: {principal: "1000.00", annualRatePercent: "0.01", periods: "12", periodsPerYear: "12"}
+    result: "83.34"
+  - inputs: {principal: "1000.00", annualRatePercent: "0.25", periods: "12", periodsPerYear: "12"}
+    result: "83.45"
+  - inputs: {principal: "1000.00", annualRatePercent: "5.00", periods: "12", periodsPerYear: "12"}
+    result: "85.61"
+  - inputs: {principal: "1000.00", annualRatePercent: "19.99", periods: "12", periodsPerYear: "12"}
+    result: "92.63"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "-1", periodsPerYear: "12"}
+    result: "throws IllegalArgumentException: term must be positive"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "0", periodsPerYear: "12"}
+    result: "throws IllegalArgumentException: term must be positive"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "1", periodsPerYear: "12"}
+    result: "1004.11"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "2", periodsPerYear: "12"}
+    result: "503.08"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "30", periodsPerYear: "12"}
+    result: "35.50"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "60", periodsPerYear: "12"}
+    result: "18.84"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "360", periodsPerYear: "12"}
+    result: "5.33"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "-1"}
+    result: "59.09"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "0"}
+    result: "throws ArithmeticException: Division by zero"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "1"}
+    result: "112.38"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "2"}
+    result: "97.28"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "30"}
+    result: "84.23"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "60"}
+    result: "83.78"
+  - inputs: {principal: "1000.00", annualRatePercent: "4.93", periods: "12", periodsPerYear: "360"}
+    result: "83.41"
+  - inputs: {principal: "-5.00", annualRatePercent: "5.00", periods: "0", periodsPerYear: "-1"}
+    result: "throws IllegalArgumentException: term must be positive"
+  - inputs: {principal: "0.005", annualRatePercent: "0", periods: "30", periodsPerYear: "-1"}
+    result: "0.00"
+  - inputs: {principal: "10.005", annualRatePercent: "0.25", periods: "-1", periodsPerYear: "0"}
+    result: "throws IllegalArgumentException: term must be positive"
+  - inputs: {principal: "2501.00", annualRatePercent: "5.00", periods: "2", periodsPerYear: "0"}
+    result: "throws ArithmeticException: Division by zero"
+  - inputs: {principal: "1000000.00", annualRatePercent: "0", periods: "360", periodsPerYear: "0"}
+    result: "2777.78"
+  - inputs: {principal: "-10.005", annualRatePercent: "4.93", periods: "1", periodsPerYear: "1"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "-0.01", annualRatePercent: "19.99", periods: "30", periodsPerYear: "1"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "0.015", annualRatePercent: "0.01", periods: "0", periodsPerYear: "2"}
+    result: "throws IllegalArgumentException: term must be positive"
+  - inputs: {principal: "10000.00", annualRatePercent: "19.99", periods: "360", periodsPerYear: "2"}
+    result: "999.50"
+  - inputs: {principal: "100", annualRatePercent: "0.01", periods: "2", periodsPerYear: "12"}
+    result: "50.00"
+  - inputs: {principal: "-5.00", annualRatePercent: "5.00", periods: "60", periodsPerYear: "12"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "0.005", annualRatePercent: "0", periods: "1", periodsPerYear: "30"}
+    result: "0.01"
+  - inputs: {principal: "10.005", annualRatePercent: "0.25", periods: "30", periodsPerYear: "30"}
+    result: "0.33"
+  - inputs: {principal: "2501.00", annualRatePercent: "5.00", periods: "-1", periodsPerYear: "60"}
+    result: "throws IllegalArgumentException: term must be positive"
+  - inputs: {principal: "1000000.00", annualRatePercent: "0", periods: "12", periodsPerYear: "60"}
+    result: "83333.33"
+  - inputs: {principal: "-10.005", annualRatePercent: "4.93", periods: "360", periodsPerYear: "60"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "-0.01", annualRatePercent: "19.99", periods: "1", periodsPerYear: "360"}
+    result: "throws IllegalArgumentException: principal must be positive"
+  - inputs: {principal: "0.015", annualRatePercent: "0.01", periods: "60", periodsPerYear: "360"}
+    result: "0.00"
