@@ -1,0 +1,11 @@
+--- a/src/main/java/minibank/money/FeeCalculator.java	2026-12-15 22:54:55.852119065 -0600
++++ b/src/main/java/minibank/money/FeeCalculator.java	2026-12-15 22:54:55.852275062 -0600
+@@ -32,7 +32,7 @@
+         if (amount.signum() <= 0) {
+             throw new IllegalArgumentException("amount must be positive");
+         }
+-        BigDecimal fee = amount.multiply(WIRE_RATE).setScale(2, RoundingMode.HALF_UP);
++        BigDecimal fee = amount.multiply(WIRE_RATE).setScale(2, RoundingMode.HALF_EVEN);
+         if (fee.compareTo(WIRE_MIN) < 0) {
+             return WIRE_MIN;
+         }

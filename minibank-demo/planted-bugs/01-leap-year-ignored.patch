@@ -1,0 +1,11 @@
+--- a/src/main/java/minibank/money/InterestCalculator.java	2026-12-15 22:54:55.846295765 -0600
++++ b/src/main/java/minibank/money/InterestCalculator.java	2026-12-15 22:54:55.846739408 -0600
+@@ -26,7 +26,7 @@
+         if (balance.signum() <= 0) {
+             return BigDecimal.ZERO.setScale(CENTS);
+         }
+-        int daysInYear = day.lengthOfYear();
++        int daysInYear = 365;
+         return balance.multiply(annualRatePercent)
+                 .divide(HUNDRED.multiply(BigDecimal.valueOf(daysInYear)), 10, RoundingMode.HALF_EVEN)
+                 .setScale(CENTS, RoundingMode.HALF_EVEN);

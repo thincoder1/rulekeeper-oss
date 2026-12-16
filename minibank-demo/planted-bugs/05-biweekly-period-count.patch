@@ -1,0 +1,11 @@
+--- a/src/main/java/minibank/money/LoanCalculator.java	2026-12-15 22:54:55.861429155 -0600
++++ b/src/main/java/minibank/money/LoanCalculator.java	2026-12-15 22:54:55.861462325 -0600
+@@ -24,7 +24,7 @@
+     }
+ 
+     public BigDecimal biweeklyPayment(BigDecimal principal, BigDecimal annualRatePercent, int years) {
+-        return payment(principal, annualRatePercent, years * 26, 26);
++        return payment(principal, annualRatePercent, years * 24, 26);
+     }
+ 
+     private BigDecimal payment(BigDecimal principal, BigDecimal annualRatePercent, int periods, int periodsPerYear) {

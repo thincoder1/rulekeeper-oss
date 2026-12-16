@@ -1,0 +1,12 @@
+--- a/src/main/java/minibank/money/FeeCalculator.java	2026-12-15 22:54:55.855492830 -0600
++++ b/src/main/java/minibank/money/FeeCalculator.java	2026-12-15 22:54:55.855526520 -0600
+@@ -36,9 +36,6 @@
+         if (fee.compareTo(WIRE_MIN) < 0) {
+             return WIRE_MIN;
+         }
+-        if (fee.compareTo(WIRE_MAX) > 0) {
+-            return WIRE_MAX;
+-        }
+         return fee;
+     }
+ }

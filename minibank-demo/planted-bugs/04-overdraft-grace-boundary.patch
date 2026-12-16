@@ -1,0 +1,11 @@
+--- a/src/main/java/minibank/money/FeeCalculator.java	2026-12-15 22:54:55.858662873 -0600
++++ b/src/main/java/minibank/money/FeeCalculator.java	2026-12-15 22:54:55.858702076 -0600
+@@ -22,7 +22,7 @@
+     private static final BigDecimal WIRE_MAX = new BigDecimal("50.00");
+ 
+     public BigDecimal overdraftFee(BigDecimal balance) {
+-        if (balance.compareTo(GRACE_LIMIT) >= 0) {
++        if (balance.compareTo(GRACE_LIMIT) > 0) {
+             return new BigDecimal("0.00");
+         }
+         return OVERDRAFT_FEE;
