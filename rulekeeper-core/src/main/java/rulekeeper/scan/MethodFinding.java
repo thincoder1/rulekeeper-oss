@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
  * @param params            declared parameters
  * @param returnType        declared return type as written in source
  * @param isStatic          whether the method is static
+ * @param isPrivate         whether the method is private (generated checks cannot call it directly)
  * @param classHasNoArgConstructor whether the class can be created without arguments
  * @param category          whether the method is safe to run for examples
  * @param moneySignals      why the method counts as money logic (BigDecimal, RoundingMode.HALF_UP, ...)
@@ -28,6 +29,7 @@ public record MethodFinding(
         List<Param> params,
         String returnType,
         boolean isStatic,
+        boolean isPrivate,
         boolean classHasNoArgConstructor,
         Category category,
         List<String> moneySignals,

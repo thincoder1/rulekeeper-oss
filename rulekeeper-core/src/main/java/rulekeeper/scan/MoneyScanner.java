@@ -185,8 +185,9 @@ public final class MoneyScanner {
         long start = positions.getStartPosition(unit, method);
         int line = (int) unit.getLineMap().getLineNumber(start);
         boolean isStatic = method.getModifiers().getFlags().contains(Modifier.STATIC);
+        boolean isPrivate = method.getModifiers().getFlags().contains(Modifier.PRIVATE);
         return new MethodFinding(file, line, binaryName, method.getName().toString(), List.copyOf(params), returnType,
-                isStatic, canCreate, category, List.copyOf(signals), List.copyOf(reasons), List.copyOf(warnings),
+                isStatic, isPrivate, canCreate, category, List.copyOf(signals), List.copyOf(reasons), List.copyOf(warnings),
                 List.copyOf(visitor.literals));
     }
 

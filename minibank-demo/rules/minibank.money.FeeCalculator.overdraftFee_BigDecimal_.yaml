@@ -1,0 +1,70 @@
+# RuleKeeper rule for one money method.
+# The examples were recorded by running the code on boundary inputs. They are not written by AI.
+#
+# To decide, set status and fill in decision:
+#   approved  the examples are correct; any change to them fails the generated check
+#   unknown   not sure; current behavior stays locked until someone decides
+#   bug       the examples show wrong behavior; needs second-approver (a different person)
+id: "minibank.money.FeeCalculator.overdraftFee(BigDecimal)"
+source: "minibank/money/FeeCalculator.java:24"
+status: unknown   # draft | approved | unknown | bug
+sentence: "Overdraft fee is $25.00 when the balance is below -$5.00; overdrafts of $5.00 or less are free."   # the rule in plain English
+decision:
+  by: "demo setup (Claude), not a person's approval"
+  at: "2026-12-15"   # date, for example 2026-12-16
+  reason: "Demo data. No person has reviewed these examples yet, so they are locked as unknown."
+  second-approver: ""   # required for bug
+properties:   # optional; each one is checked against every example
+  rounding: ""   # for example HALF_UP; must match the source
+  scale: 2   # every numeric result has exactly this many decimal places
+  minimum: "0.00"
+  maximum: ""
+  never-negative: true
+  never-decreases-in: ""   # an input name: raising only that input never lowers the result
+examples:
+  - inputs: {balance: "1000.00"}
+    result: "0.00"
+  - inputs: {balance: "-10.005"}
+    result: "25.00"
+  - inputs: {balance: "-5.01"}
+    result: "25.00"
+  - inputs: {balance: "-5.00"}
+    result: "0.00"
+  - inputs: {balance: "-4.99"}
+    result: "0.00"
+  - inputs: {balance: "-0.01"}
+    result: "0.00"
+  - inputs: {balance: "0"}
+    result: "0.00"
+  - inputs: {balance: "0.005"}
+    result: "0.00"
+  - inputs: {balance: "0.01"}
+    result: "0.00"
+  - inputs: {balance: "0.015"}
+    result: "0.00"
+  - inputs: {balance: "1.00"}
+    result: "0.00"
+  - inputs: {balance: "10.005"}
+    result: "0.00"
+  - inputs: {balance: "999.995"}
+    result: "0.00"
+  - inputs: {balance: "1001.00"}
+    result: "0.00"
+  - inputs: {balance: "2501.00"}
+    result: "0.00"
+  - inputs: {balance: "9999.99"}
+    result: "0.00"
+  - inputs: {balance: "10000.00"}
+    result: "0.00"
+  - inputs: {balance: "10000.01"}
+    result: "0.00"
+  - inputs: {balance: "1000000.00"}
+    result: "0.00"
+  - inputs: {balance: "0.00"}
+    result: "0.00"
+  - inputs: {balance: "24.99"}
+    result: "0.00"
+  - inputs: {balance: "25.00"}
+    result: "0.00"
+  - inputs: {balance: "25.01"}
+    result: "0.00"
