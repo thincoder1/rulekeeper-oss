@@ -48,7 +48,8 @@ public final class RuleDrafter {
             List<Rule.Example> examples = examples(table);
             Map.Entry<Path, Rule> old = existing.get(id);
             if (old == null) {
-                Rule rule = new Rule(id, source, Rule.Status.DRAFT, "", Rule.Decision.NONE, Rule.Properties.NONE, examples);
+                Rule rule = new Rule(id, source, Rule.Status.DRAFT, "", Rule.Decision.NONE, Rule.Proposal.NONE,
+                        Rule.Properties.NONE, examples);
                 RuleFile.write(rulesDir.resolve(RuleFile.fileName(id)), rule);
                 created.add(id);
             } else if (old.getValue().status() == Rule.Status.DRAFT) {

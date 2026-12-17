@@ -11,7 +11,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import java.time.LocalDate;
+import java.util.ServiceLoader;
 import java.util.TreeMap;
+
+import rulekeeper.propose.ProposalRunner;
+import rulekeeper.propose.RuleProposer;
 
 import rulekeeper.report.ReportWriter;
 import rulekeeper.rules.CheckGenerator;
@@ -34,6 +39,7 @@ import rulekeeper.scan.MoneyScanner;
  * rulekeeper diff   --baseline &lt;examples dir&gt; --current &lt;examples dir&gt; [--out &lt;file.md&gt;]
  * rulekeeper rules  --src &lt;dir&gt; --classes &lt;dir&gt; --rules &lt;dir&gt; [--max-cases 60]
  * rulekeeper checks --src &lt;dir&gt; --rules &lt;dir&gt; --out &lt;test source dir&gt;
+ * rulekeeper propose --src &lt;dir&gt; --rules &lt;dir&gt; --proposer &lt;name&gt; [--max-examples 40] [proposer options]
  * </pre>
  *
  * Exit codes: 0 success, 1 behavior changed (diff), 2 usage or input error, 3 invalid rules (checks).
@@ -57,6 +63,7 @@ public final class Main {
                 case "diff" -> diff(options);
                 case "rules" -> rules(options);
                 case "checks" -> checks(options);
+                case "propose" -> propose(options);
                 default -> {
                     System.err.println("Unknown command: " + args[0] + "\n\n" + usage());
                     yield 2;
@@ -191,6 +198,50 @@ public final class Main {
         return 0;
     }
 
+    private static int propose(Map<String, String> options) throws Exception {
+        Path src = required(options, "--src");
+        Path rulesDir = required(options, "--rules");
+        String name = options.get("--proposer");
+        if (name == null) {
+            throw new IllegalArgumentException("Missing --proposer (for example: claude)");
+        }
+        RuleProposer.Factory factory = null;
+        List<String> available = new ArrayList<>();
+        for (RuleProposer.Factory f : ServiceLoader.load(RuleProposer.Factory.class)) {
+            available.add(f.name());
+            if (f.name().equals(name)) {
+                factory = f;
+            }
+        }
+        if (factory == null) {
+            System.err.println("No rule proposer named \"" + name + "\" on the class path. Available: "
+                    + (available.isEmpty() ? "none (add a proposer module, for example rulekeeper-ai-claude, to the class path)"
+                    : String.join(", ", available)));
+            return 2;
+        }
+        RuleProposer proposer = factory.create(options);
+        Map<String, MethodFinding> byId = new HashMap<>();
+        for (MethodFinding f : new MoneyScanner().scan(src)) {
+            byId.put(f.id(), f);
+        }
+        int maxExamples = Integer.parseInt(options.getOrDefault("--max-examples", "40"));
+        System.out.println("Proposing rules with " + proposer.describe()
+                + ". Only each draft method's source, its class's fields and its recorded examples are sent.");
+        ProposalRunner.Result r = ProposalRunner.run(rulesDir, src, byId, proposer, LocalDate.now().toString(), maxExamples);
+        System.out.printf("%nProposed: %d. Declined or failed: %d. Already proposed: %d. Decided (left alone): %d.%n",
+                r.proposed().size(), r.declined().size(), r.alreadyProposed().size(), r.notDraft().size());
+        if (!r.declined().isEmpty()) {
+            System.out.println("\nNo proposal written for:");
+            r.declined().forEach(line -> System.out.println("  - " + line));
+        }
+        if (!r.methodNotFound().isEmpty()) {
+            System.out.println("\nDraft rules whose method was not found in the source:");
+            r.methodNotFound().forEach(id -> System.out.println("  - " + id));
+        }
+        System.out.println("\nProposals are guesses. Review each rule file and set its status; nothing was approved.");
+        return 0;
+    }
+
     /** Deletes generated check files (recognised by their first line) that this run did not produce. */
     private static int removeStale(Path out, java.util.Set<Path> keep) throws Exception {
         if (!Files.isDirectory(out)) {
@@ -262,12 +313,15 @@ public final class Main {
                   rulekeeper diff   --baseline <examples dir> --current <examples dir> [--out <file.md>]
                   rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
                   rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
+                  rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [proposer options]
 
                 scan    finds money methods and classifies them (pure, side effects, nondeterministic)
                 sample  also runs the pure ones on boundary inputs and records example tables
                 diff    compares two recorded runs; exits 1 if any recorded behavior changed
                 rules   writes a draft rule file per sampled method; never changes a decided rule
                 checks  turns approved and unknown rules into plain JUnit 5 tests; exits 3 if a rule is invalid
+                propose asks an AI model you choose to guess a sentence and properties for draft rules;
+                        every guess is checked, and nothing is ever approved
                 """;
     }
 

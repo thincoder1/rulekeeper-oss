@@ -72,7 +72,7 @@ class RuleValidatorTest {
 
     @Test
     void inputsMustMatchTheMethodParameters() {
-        Rule rule = new Rule(RuleFixtures.FEE_ID, "demo/Fees.java:10", Rule.Status.APPROVED, "", RuleFixtures.DECIDED,
+        Rule rule = new Rule(RuleFixtures.FEE_ID, "demo/Fees.java:10", Rule.Status.APPROVED, "", RuleFixtures.DECIDED, Rule.Proposal.NONE,
                 Rule.Properties.NONE, List.of(RuleFixtures.example("5.00", "amt", "1.00")));
         assertTrue(only(RuleValidator.validate(rule, RuleFixtures.feeFinding())).contains("do not match the method's parameters"));
     }

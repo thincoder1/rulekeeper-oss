@@ -70,6 +70,10 @@ public final class CheckGenerator {
         if (!rule.sentence().isBlank()) {
             j.append("// Sentence: ").append(oneLine(rule.sentence())).append('\n');
         }
+        if (!rule.proposal().isEmpty()) {
+            j.append("// Sentence and properties first proposed by ").append(oneLine(rule.proposal().by()))
+                    .append(" (AI guess), then decided by a person as above.\n");
+        }
         if (!pkg.isEmpty()) {
             j.append("package ").append(pkg).append(";\n");
         }

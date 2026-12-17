@@ -69,6 +69,12 @@ public final class RuleFile {
         y.append("  at: ").append(quote(d.at())).append("   # date, for example 2026-12-16\n");
         y.append("  reason: ").append(quote(d.reason())).append('\n');
         y.append("  second-approver: ").append(quote(d.secondApprover())).append("   # required for bug\n");
+        Rule.Proposal pr = rule.proposal();
+        y.append("proposal:   # filled in by the AI rule proposer: a guess with sources, never a decision\n");
+        y.append("  by: ").append(quote(pr.by())).append('\n');
+        y.append("  at: ").append(quote(pr.at())).append('\n');
+        y.append("  sources: ").append(list(pr.sources())).append('\n');
+        y.append("  rejected: ").append(list(pr.rejected())).append("   # proposed properties that failed validation\n");
         Rule.Properties p = rule.properties();
         y.append("properties:   # optional; each one is checked against every example\n");
         y.append("  rounding: ").append(quote(p.rounding())).append("   # for example HALF_UP; must match the source\n");
@@ -123,6 +129,8 @@ public final class RuleFile {
             Map<String, String> top = new LinkedHashMap<>();
             Map<String, String> decision = new LinkedHashMap<>();
             Map<String, String> properties = new LinkedHashMap<>();
+            Map<String, String> proposal = new LinkedHashMap<>();
+            Map<String, List<String>> proposalLists = new LinkedHashMap<>();
             List<Rule.Example> examples = new ArrayList<>();
             String section = null;
             Map<String, String> pendingInputs = null;
@@ -148,7 +156,7 @@ public final class RuleFile {
                             section = null;
                             putOnce(top, key, scalar(rest));
                         }
-                        case "decision", "properties", "examples" -> {
+                        case "decision", "proposal", "properties", "examples" -> {
                             if (!stripComment(rest).isEmpty()) {
                                 throw error(key + " must be followed by indented lines");
                             }
@@ -163,6 +171,17 @@ public final class RuleFile {
                 }
                 switch (section) {
                     case "decision" -> keyValue(trimmed, decision, List.of("by", "at", "reason", "second-approver"));
+                    case "proposal" -> {
+                        int colon = trimmed.indexOf(':');
+                        String key = colon < 0 ? "" : trimmed.substring(0, colon).trim();
+                        if (key.equals("sources") || key.equals("rejected")) {
+                            if (proposalLists.put(key, flowList(trimmed.substring(colon + 1))) != null) {
+                                throw error("\"" + key + "\" appears twice");
+                            }
+                        } else {
+                            keyValue(trimmed, proposal, List.of("by", "at", "sources", "rejected"));
+                        }
+                    }
                     case "properties" -> keyValue(trimmed, properties,
                             List.of("rounding", "scale", "minimum", "maximum", "never-negative", "never-decreases-in"));
                     case "examples" -> {
@@ -216,7 +235,9 @@ public final class RuleFile {
             Rule.Properties props = new Rule.Properties(properties.getOrDefault("rounding", ""), scale,
                     properties.getOrDefault("minimum", ""), properties.getOrDefault("maximum", ""),
                     neverNegative.equals("true"), properties.getOrDefault("never-decreases-in", ""));
-            return new Rule(top.get("id"), top.get("source"), status, top.getOrDefault("sentence", ""), d, props,
+            Rule.Proposal pr = new Rule.Proposal(proposal.getOrDefault("by", ""), proposal.getOrDefault("at", ""),
+                    proposalLists.getOrDefault("sources", List.of()), proposalLists.getOrDefault("rejected", List.of()));
+            return new Rule(top.get("id"), top.get("source"), status, top.getOrDefault("sentence", ""), d, pr, props,
                     List.copyOf(examples));
         }
 
@@ -250,6 +271,40 @@ public final class RuleFile {
                 return value;
             }
             return stripComment(s);
+        }
+
+        /** A list of quoted strings written as {@code ["a", "b"]}. */
+        private List<String> flowList(String text) {
+            String s = text.trim();
+            if (!s.startsWith("[")) {
+                throw error("expected a list written as [\"...\", \"...\"]");
+            }
+            List<String> values = new ArrayList<>();
+            int i = skipSpaces(s, 1);
+            if (i < s.length() && s.charAt(i) == ']') {
+                i++;
+            } else {
+                while (true) {
+                    if (i >= s.length() || s.charAt(i) != '"') {
+                        throw error("list items must be quoted");
+                    }
+                    int[] end = new int[1];
+                    values.add(unquote(s, i, end));
+                    i = skipSpaces(s, end[0]);
+                    if (i < s.length() && s.charAt(i) == ',') {
+                        i = skipSpaces(s, i + 1);
+                    } else if (i < s.length() && s.charAt(i) == ']') {
+                        i++;
+                        break;
+                    } else {
+                        throw error("expected \",\" or \"]\" in list");
+                    }
+                }
+            }
+            if (!stripComment(s.substring(i)).isEmpty()) {
+                throw error("unexpected text after list");
+            }
+            return values;
         }
 
         private Map<String, String> inlineMap(String text) {
@@ -353,6 +408,14 @@ public final class RuleFile {
         int hash = s.indexOf(" #");
         String body = s.startsWith("#") ? "" : hash >= 0 ? s.substring(0, hash) : s;
         return body.trim();
+    }
+
+    private static String list(List<String> values) {
+        StringBuilder l = new StringBuilder("[");
+        for (int i = 0; i < values.size(); i++) {
+            l.append(i == 0 ? "" : ", ").append(quote(values.get(i)));
+        }
+        return l.append(']').toString();
     }
 
     /** JSON-style quoting, which is also a valid YAML double-quoted string. */
