@@ -4,7 +4,7 @@ RuleKeeper finds the money rules hidden in Java code (rounding, interest, fees, 
 
 It is being built for regulated Java teams (banks, insurers, fintechs) whose code is now partly written by AI, and who must show auditors that changes still follow the business rules. The verdict never comes from AI: examples are produced by running the code, and comparisons are computed.
 
-> **Status: milestone M2 in progress.** The scanner, behavior sampler, before/after comparison, rule files and JUnit check generator work. AI rule proposals, the mutation gate, approval screens and signed evidence come next (see Roadmap).
+> **Status: milestone M2 in progress.** The scanner, behavior sampler, before/after comparison, rule files, JUnit check generator and AI rule proposer work. The mutation gate, approval screens and signed evidence come next (see Roadmap).
 
 ## What it does today
 
@@ -16,6 +16,7 @@ It is being built for regulated Java teams (banks, insurers, fintechs) whose cod
 | Record | Writes draft example tables (YAML for people, TSV for machines) and a Markdown report with honest coverage | No |
 | Compare | Diffs two recorded runs and lists every input whose result changed | No |
 | Draft rules | Writes one rule file per sampled method under `rules/`, with status `draft`. Never changes a rule a person has decided | No |
+| Propose rules (optional) | Asks an AI model you choose to guess a one-sentence rule and properties for each draft. Every guess is checked: cited lines must exist, properties must hold for every recorded example. Nothing is ever approved | Yes, only to propose |
 | Generate checks | Turns `approved` and `unknown` rules into plain JUnit 5 tests that need nothing from RuleKeeper to run. Invalid rules (missing approver, a property the recorded examples contradict, a rounding mode the source no longer uses) stop the run | No |
 
 No third-party runtime dependencies. RuleKeeper needs only a JDK (21+).
@@ -81,6 +82,18 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar checks \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
 ```
 
+Optionally, have an AI model propose a sentence and properties for each draft first. The proposer is a separate module, so `rulekeeper-core` keeps no third-party dependencies:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL can point at your own gateway
+java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar:rulekeeper-ai-claude/target/rulekeeper-ai-claude-0.1.0-SNAPSHOT.jar:rulekeeper-ai-claude/target/lib/*" \
+  rulekeeper.cli.Main propose --src minibank-demo/src/main/java --rules minibank-demo/rules --proposer claude
+```
+
+- Sent per draft method: its source lines, its class's field declarations and up to 40 recorded examples. Nothing else from the codebase.
+- Default mode is one Message Batch (half price, usually done within an hour). Stopping and rerunning collects the same batch instead of paying again. `--mode sync` asks one method at a time, with server-side refusal fallbacks on. `--model` (default `claude-opus-5-5`) and `--effort` (default `high`) are optional.
+- Each guess lands in the rule's `proposal:` section with who proposed it, when, and the cited lines. Properties that a recorded example contradicts are dropped and listed under `proposal.rejected`. A guess with no real cited line is discarded. The status stays `draft`.
+
 A person decides each rule by editing its file: `approved`, `unknown` (not sure, but behavior stays locked) or `bug` (needs a second, different approver). Only `approved` and `unknown` rules become checks. A rule may also state a few fixed properties (rounding, scale, minimum, maximum, never negative, never decreases in an input); each must hold for every recorded example or the rule is rejected.
 
 The demo's rules are marked `unknown` by the demo setup, not approved by a person, so they lock current behavior without claiming it is correct.
@@ -93,6 +106,7 @@ rulekeeper sample --src <dir> --classes <dir> --out <dir> [--max-cases 60]
 rulekeeper diff   --baseline <examples dir> --current <examples dir> [--out <file.md>]
 rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
 rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
+rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [--mode batch|sync] [--model id] [--effort high]
 ```
 
 Exit codes: 0 success, 1 recorded behavior changed (`diff`), 2 usage or input error, 3 invalid rules (`checks`).
@@ -101,6 +115,7 @@ Exit codes: 0 success, 1 recorded behavior changed (`diff`), 2 usage or input er
 
 ```
 rulekeeper-core/     scanner, input generator, sampler, diff, rules, check generator, reports, command line
+rulekeeper-ai-claude/ optional AI rule proposer for Claude (the only module with third-party dependencies)
 minibank-demo/       demo bank with money rules, typical tests, planted-bugs/, rules/ and generated *_RuleCheckTest checks
 scripts/             check-planted-bugs.sh (diff, M1), check-generated-checks.sh (generated checks, M2)
 docs/                sample outputs
@@ -122,7 +137,7 @@ docs/                sample outputs
 | --- | --- | --- |
 | M0 | Validate the problem | Done through desk research; user interviews deferred to M4/M5 |
 | M1 | Demo app, scanner, behavior sampler, before/after diff | **Done** |
-| M2 | YAML rule format, JUnit check generator (**done**); AI rule proposer (customer's own model), PIT mutation gate | In progress |
+| M2 | YAML rule format, JUnit check generator, AI rule proposer (**done**); PIT mutation gate | In progress |
 | M3 | Review screen (keep / bug / don't know), maker-checker approvals, GitHub Actions step | |
 | M4 | Signed evidence report, open-source release, benchmark, public write-up | |
 | M5 | Pilots with 2 to 3 teams | |

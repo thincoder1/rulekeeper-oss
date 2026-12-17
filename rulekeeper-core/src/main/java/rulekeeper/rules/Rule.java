@@ -15,11 +15,12 @@ import java.util.Map;
  * @param status     the person's decision
  * @param sentence   the rule in plain English, or empty
  * @param decision   who decided, when, and why
+ * @param proposal   who proposed the sentence and properties (an AI guess), with its sources; empty if none
  * @param properties a few fixed properties every example must have
  * @param examples   recorded inputs and results
  */
 public record Rule(String id, String source, Status status, String sentence, Decision decision,
-                   Properties properties, List<Example> examples) {
+                   Proposal proposal, Properties properties, List<Example> examples) {
 
     /** The only answers a person can give about a rule. */
     public enum Status {
@@ -62,6 +63,28 @@ public record Rule(String id, String source, Status status, String sentence, Dec
     }
 
     /**
+     * Record of an AI proposal. A proposal is only ever a guess: it never changes the status.
+     *
+     * @param by       model and endpoint that made the guess, for example {@code claude-opus-5-5 via Claude API}
+     * @param at       date of the guess
+     * @param sources  source lines the guess is based on, each checked to exist, as {@code File.java:31: code}
+     * @param rejected proposed properties dropped because the recorded examples or the source contradict them
+     */
+    public record Proposal(String by, String at, List<String> sources, List<String> rejected) {
+
+        public static final Proposal NONE = new Proposal("", "", List.of(), List.of());
+
+        public Proposal {
+            sources = List.copyOf(sources);
+            rejected = List.copyOf(rejected);
+        }
+
+        public boolean isEmpty() {
+            return by.isBlank();
+        }
+    }
+
+    /**
      * The fixed set of properties a rule may state. Each one is checked against every example.
      * Empty strings, null and false mean "not stated".
      *
@@ -96,6 +119,10 @@ public record Rule(String id, String source, Status status, String sentence, Dec
     }
 
     public Rule withExamples(String newSource, List<Example> newExamples) {
-        return new Rule(id, newSource, status, sentence, decision, properties, List.copyOf(newExamples));
+        return new Rule(id, newSource, status, sentence, decision, proposal, properties, List.copyOf(newExamples));
+    }
+
+    public Rule withProposal(String newSentence, Proposal newProposal, Properties newProperties) {
+        return new Rule(id, source, status, newSentence, decision, newProposal, newProperties, examples);
     }
 }
