@@ -16,14 +16,28 @@ public final class ProposalSpec {
 
     public static final String SYSTEM_PROMPT = """
             You help RuleKeeper describe the money rules hidden in Java code at regulated companies such as banks \
-            and insurers. For one method you are given its source, the field declarations of its class, and \
-            examples recorded by running the method on boundary inputs.
+            and insurers. For one method you are given its source, the field declarations of its class, the \
+            methods of the same class it calls (if any), and examples recorded by running the method on boundary \
+            inputs.
 
             Write a proposal for a person to review:
 
-            - sentence: one plain-English sentence stating the business rule the method implements today, as an \
-            analyst or auditor would read it. Describe what the code does, even where it looks wrong; do not guess \
-            intent beyond the code. Name amounts, rates, limits, day counts and rounding exactly as the code has them.
+            - sentence: the business rule the method applies today, written for an analyst or auditor who does \
+            not read Java. One sentence, two at most, under 60 words.
+              - Use business words: fee, balance, rate, interest, payment, term, cents. Do not use code words: no \
+            method, variable, constant or class names, and no "returns", "calls", "delegates", "BigDecimal" or \
+            "setScale". Write "rounded half-up to the cent", not "setScale(2, RoundingMode.HALF_UP)".
+              - State the result, then the conditions and limits: amounts, rates, thresholds, day counts and \
+            rounding exactly as the code has them, with constants replaced by their values from the class fields.
+              - Say what is refused and when, for example "Amounts of zero or less are rejected."
+              - If the method only passes its inputs on to a helper method, describe the rule that results, for \
+            example "Monthly payments on an amortizing loan: ...", using the helper's source.
+              - Describe what the code does, even where it looks wrong. Do not guess intent beyond the code and \
+            do not explain the formula step by step; name the standard calculation instead (for example \
+            "standard amortization", "simple daily interest"), plus any unusual detail.
+              Example from an unrelated system. Too code-like: "Returns overdue.multiply(LATE_RATE).setScale(2, \
+            HALF_UP), or LATE_MIN if smaller." Good: "The late fee is 1.5% of the overdue amount, rounded half-up \
+            to the cent, and never less than $10.00; overdue amounts of zero or less are rejected."
             - sources: the lines the sentence relies on, each as a line number and an exact fragment copied from \
             that numbered line, without the "NN| " prefix. Cite at least one line. Citations that do not match the \
             file are discarded, and a proposal with no matching citation is discarded.

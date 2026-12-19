@@ -100,7 +100,7 @@ java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar:rulekeeper-a
   rulekeeper.cli.Main propose --src minibank-demo/src/main/java --rules minibank-demo/rules --proposer gemini
 ```
 
-- Sent per draft method: its source lines, its class's field declarations and up to 40 recorded examples. Nothing else from the codebase.
+- Sent per draft method: its source lines, its class's field declarations, the methods of the same class it calls (so a method that only delegates can be described), and up to 40 recorded examples. Nothing else from the codebase: no other classes, no callers.
 - Default mode is one Message Batch (half price, usually done within an hour). Stopping and rerunning collects the same batch instead of paying again. `--mode sync` asks one method at a time, with server-side refusal fallbacks on. `--model` (default `claude-opus-5-5`) and `--effort` (default `high`) are optional.
 - Gemini asks one method at a time, pausing `--pause-seconds` (default 5) between requests to stay under free-tier rate limits; a method that hits a limit is asked again on the next run. `--model` defaults to `gemini-3.8-flash`. **On Google's free tier, what you send may be used to improve Google's products and read by human reviewers:** use it only for code you may share, such as this demo. Customer code needs a paid tier or an on-premises model.
 - Each guess lands in the rule's `proposal:` section with who proposed it, when, and the cited lines. Properties that a recorded example contradicts are dropped and listed under `proposal.rejected`. A guess with no real cited line is discarded. The status stays `draft`.

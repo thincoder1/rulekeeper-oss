@@ -154,7 +154,7 @@ public final class ProposalRunner {
                         .collect(Collectors.joining(", ")) + " -> " + e.result())
                 .toList();
         List<String> params = finding.params().stream().map(MethodFinding.Param::name).toList();
-        return new ProposalRequest(rule.id(), finding.sourceFile(), source.method(), source.fields(), params,
+        return new ProposalRequest(rule.id(), finding.sourceFile(), source.method(), source.fields(), source.helpers(), params,
                 finding.moneySignals(), examples);
     }
 
