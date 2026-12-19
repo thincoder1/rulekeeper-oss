@@ -90,6 +90,13 @@ public record MethodSource(String method, String fields, String helpers, List<St
         throw new IOException("Method " + finding.id() + " not found at " + finding.sourceFile() + ":" + finding.line());
     }
 
+    /** Line where the method ends (its closing brace). */
+    public int lastLine() {
+        String[] rows = method.split("\n");
+        String last = rows[rows.length - 1];
+        return Integer.parseInt(last.substring(0, last.indexOf('|')));
+    }
+
     /**
      * Whether {@code line} exists in the file and contains {@code quote} (ignoring surrounding spaces).
      * Used to check that every source an AI cites is real.
