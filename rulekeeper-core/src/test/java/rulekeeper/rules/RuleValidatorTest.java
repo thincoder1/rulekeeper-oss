@@ -1,6 +1,7 @@
 package rulekeeper.rules;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -24,8 +25,11 @@ class RuleValidatorTest {
 
     @Test
     void bugNeedsASecondDifferentApprover() {
-        Rule missing = RuleFixtures.rule(Rule.Status.BUG, RuleFixtures.DECIDED, Rule.Properties.NONE);
-        assertTrue(only(RuleValidator.validate(missing, RuleFixtures.feeFinding())).contains("second person"));
+        Rule claimed = RuleFixtures.rule(Rule.Status.BUG, RuleFixtures.DECIDED, Rule.Properties.NONE);
+        assertEquals(List.of(), RuleValidator.validate(claimed, RuleFixtures.feeFinding()),
+                "an unconfirmed claim is valid: it waits for a second person and keeps behavior locked");
+        assertTrue(claimed.awaitingSecondApprover());
+        assertTrue(claimed.locksBehavior());
 
         Rule same = RuleFixtures.rule(Rule.Status.BUG,
                 new Rule.Decision("Ana", "2026-12-16", "wrong cap", " ana "), Rule.Properties.NONE);
@@ -34,6 +38,7 @@ class RuleValidatorTest {
         Rule ok = RuleFixtures.rule(Rule.Status.BUG,
                 new Rule.Decision("Ana", "2026-12-16", "wrong cap", "Ben"), Rule.Properties.NONE);
         assertEquals(List.of(), RuleValidator.validate(ok, RuleFixtures.feeFinding()));
+        assertFalse(ok.locksBehavior(), "only a confirmed bug unlocks the recorded behavior");
     }
 
     @Test

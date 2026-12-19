@@ -83,13 +83,22 @@ class CheckGeneratorTest {
     }
 
     @Test
-    void onlyApprovedAndUnknownRulesBecomeChecks() {
-        for (Rule.Status status : List.of(Rule.Status.DRAFT, Rule.Status.BUG)) {
-            CheckGenerator.Generated g = CheckGenerator.generate(
-                    RuleFixtures.rule(status, RuleFixtures.DECIDED, Rule.Properties.NONE), "f.yaml", RuleFixtures.feeFinding());
+    void draftsAndConfirmedBugsDoNotBecomeChecks() {
+        Rule.Decision confirmed = new Rule.Decision("Ana", "2026-12-16", "cap is wrong", "Ben");
+        for (Rule rule : List.of(RuleFixtures.rule(Rule.Status.DRAFT, Rule.Decision.NONE, Rule.Properties.NONE),
+                RuleFixtures.rule(Rule.Status.BUG, confirmed, Rule.Properties.NONE))) {
+            CheckGenerator.Generated g = CheckGenerator.generate(rule, "f.yaml", RuleFixtures.feeFinding());
             assertFalse(g.generated());
             assertNull(g.source());
         }
+    }
+
+    @Test
+    void anUnconfirmedBugClaimStillLocksBehavior() {
+        CheckGenerator.Generated g = CheckGenerator.generate(
+                RuleFixtures.rule(Rule.Status.BUG, RuleFixtures.DECIDED, Rule.Properties.NONE), "f.yaml", RuleFixtures.feeFinding());
+        assertTrue(g.generated());
+        assertTrue(g.source().contains("awaiting a second, different approver"), g.source());
     }
 
     @Test

@@ -4,7 +4,7 @@ RuleKeeper finds the money rules hidden in Java code (rounding, interest, fees, 
 
 It is being built for regulated Java teams (banks, insurers, fintechs) whose code is now partly written by AI, and who must show auditors that changes still follow the business rules. The verdict never comes from AI: examples are produced by running the code, and comparisons are computed.
 
-> **Status: milestone M2 done.** The scanner, behavior sampler, before/after comparison, rule files, JUnit check generator, AI rule proposer and mutation gate work. Approval screens and signed evidence come next (see Roadmap).
+> **Status: milestone M3 in progress.** The scanner, behavior sampler, before/after comparison, rule files, JUnit check generator, AI rule proposer, mutation gate, review screen with maker-checker, and a GitHub Actions workflow work. Signed evidence comes next (see Roadmap).
 
 ## What it does today
 
@@ -105,9 +105,35 @@ java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar:rulekeeper-a
 - Gemini asks one method at a time, pausing `--pause-seconds` (default 5) between requests to stay under free-tier rate limits; a method that hits a limit is asked again on the next run. `--model` defaults to `gemini-3.8-flash`. **On Google's free tier, what you send may be used to improve Google's products and read by human reviewers:** use it only for code you may share, such as this demo. Customer code needs a paid tier or an on-premises model.
 - Each guess lands in the rule's `proposal:` section with who proposed it, when, and the cited lines. Properties that a recorded example contradicts are dropped and listed under `proposal.rejected`. A guess with no real cited line is discarded. The status stays `draft`.
 
-A person decides each rule by editing its file: `approved`, `unknown` (not sure, but behavior stays locked) or `bug` (needs a second, different approver). Only `approved` and `unknown` rules become checks. A rule may also state a few fixed properties (rounding, scale, minimum, maximum, never negative, never decreases in an input); each must hold for every recorded example or the rule is rejected.
+A person decides each rule in the review screen (below) or by editing its file: `approved`, `unknown` (not sure, but behavior stays locked) or `bug`. A bug claim needs a reason, and it keeps behavior locked until a second, different person confirms it (maker-checker): one person alone can never unlock recorded behavior. Approved rules, unknown rules and unconfirmed bug claims become checks; a confirmed bug does not. A rule may also state a few fixed properties (rounding, scale, minimum, maximum, never negative, never decreases in an input); each must hold for every recorded example or the rule is rejected.
 
 The demo's rules are marked `unknown` by the demo setup, not approved by a person, so they lock current behavior without claiming it is correct.
+
+## Review screen
+
+```bash
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar review \
+  --src minibank-demo/src/main/java --rules minibank-demo/rules --reviewer "Your Name"
+# open http://127.0.0.1:8765/
+```
+
+- Lists rules waiting for a decision, bug claims waiting for a second person, rules locked as "don't know", decided rules, and money methods with no rule (with the reason each was not run).
+- Each rule page shows the rule sentence (marked as an AI guess when it is one, with its cited lines), its properties, the recorded examples, the method's code and the same-class methods it calls.
+- Three answers: **keep**, **bug** (needs a reason) and **don't know**. The person may correct the sentence. A bug claim shows "confirm bug" and "not a bug" to anyone except the person who made it.
+- Answers are written to the rule files; regenerate the checks and commit both. Approved rules and confirmed bugs are final in the screen: changing them means editing the file, which the change history records.
+- Listens on 127.0.0.1 only, uses only the JDK's built-in web server, refuses forms not made by the screen itself and requests addressed to another host, and refuses an answer to a page that changed since it was opened.
+- The reviewer name is self-declared. Until signed evidence (M4), the commit and the pull request review are the stronger record of who decided.
+
+## On every change (GitHub Actions)
+
+`.github/workflows/rulekeeper.yml` runs on every pull request and every push to `main`:
+
+1. Builds and runs all tests.
+2. Fails if a rule is invalid or the generated checks are out of date with the rule files.
+3. Runs both planted-bug checks.
+4. Runs the mutation gate: on a pull request, only for rule-covered methods the pull request changes. Its report goes in the run summary and the run's artifacts.
+
+To use it in another Java project, copy the workflow and point `--src`, `--rules` and `--out` at that project's folders (a packaged action comes with the open-source release in M4).
 
 ## Can the checks fail? (mutation gate)
 
@@ -135,6 +161,7 @@ rulekeeper diff   --baseline <examples dir> --current <examples dir> [--out <fil
 rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
 rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
 rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [--mode batch|sync] [--model id] [--effort high] [--pause-seconds 5]
+rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765]
 rulekeeper mutation-targets --src <dir> --rules <dir> [--diff <unified diff>]
 rulekeeper mutation --src <dir> --rules <dir> --pit-report <mutations.xml> [--diff <unified diff>] [--out <file.md>]
 ```
@@ -150,6 +177,7 @@ rulekeeper-ai-gemini/ optional AI rule proposer for Gemini
 minibank-demo/       demo bank with money rules, typical tests, planted-bugs/, rules/ and generated *_RuleCheckTest checks
 scripts/             check-planted-bugs.sh (diff, M1), check-generated-checks.sh (generated checks, M2), check-mutation-gate.sh (can checks fail, M2)
 docs/                sample outputs
+.github/workflows/   rulekeeper.yml: build, rule checks current, planted-bug checks and mutation gate on every change
 ```
 
 ## Known limits (version 0.1)
@@ -158,7 +186,8 @@ docs/                sample outputs
 - Instance methods are sampled only when the class has a no-argument constructor.
 - Side-effect detection is name-based (types ending in Repository, Client, Dao and similar; field writes; console and file I/O). It errs toward *not* running a method.
 - Rules that span several methods or need a database are out of scope until recorded scenarios arrive in a later version.
-- Example tables are drafts. Nothing is approved until a person decides it by editing the rule file; a review screen comes in M3.
+- Example tables are drafts. Nothing is approved until a person decides it in the review screen or in the rule file.
+- Reviewer names are self-declared in the review screen; the commit and pull request review identify people until signed evidence arrives in M4. A confirmed bug records who confirmed it but not when.
 - Generated checks cannot call private methods; those rules are listed as skipped. Decide the rules of the public methods that use them.
 - A stated rounding mode is checked against the method's own source only, so a method that hands rounding to a helper cannot state it.
 - The mutation gate judges only the kinds of change PIT makes. Passing it shows that the checks notice those changes, not every possible one. Customers' builds need PIT added the way the demo's `mutation` profile does.
@@ -170,7 +199,7 @@ docs/                sample outputs
 | M0 | Validate the problem | Done through desk research; user interviews deferred to M4/M5 |
 | M1 | Demo app, scanner, behavior sampler, before/after diff | **Done** |
 | M2 | YAML rule format, JUnit check generator, AI rule proposer, PIT mutation gate | **Done** |
-| M3 | Review screen (keep / bug / don't know), maker-checker approvals, GitHub Actions step | |
+| M3 | Review screen (keep / bug / don't know), maker-checker approvals, GitHub Actions step | In progress: all three built; first CI run on GitHub pending |
 | M4 | Signed evidence report, open-source release, benchmark, public write-up | |
 | M5 | Pilots with 2 to 3 teams | |
 

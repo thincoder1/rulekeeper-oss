@@ -21,6 +21,7 @@ import rulekeeper.propose.ProposalRunner;
 import rulekeeper.propose.RuleProposer;
 
 import rulekeeper.report.ReportWriter;
+import rulekeeper.review.ReviewServer;
 import rulekeeper.rules.CheckGenerator;
 import rulekeeper.rules.Rule;
 import rulekeeper.rules.RuleDrafter;
@@ -69,6 +70,7 @@ public final class Main {
                 case "propose" -> propose(options);
                 case "mutation-targets" -> mutationTargets(options);
                 case "mutation" -> mutation(options);
+                case "review" -> review(options);
                 default -> {
                     System.err.println("Unknown command: " + args[0] + "\n\n" + usage());
                     yield 2;
@@ -159,6 +161,7 @@ public final class Main {
         Map<Path, String> files = new TreeMap<>();
         int approved = 0;
         int unknown = 0;
+        int awaiting = 0;
         for (Map.Entry<Path, Rule> entry : rules.entrySet()) {
             Rule rule = entry.getValue();
             String fileName = entry.getKey().getFileName().toString();
@@ -180,6 +183,8 @@ public final class Main {
             files.put(out.resolve(g.relativePath()), g.source());
             if (rule.status() == Rule.Status.APPROVED) {
                 approved++;
+            } else if (rule.awaitingSecondApprover()) {
+                awaiting++;
             } else {
                 unknown++;
             }
@@ -194,8 +199,9 @@ public final class Main {
             Files.createDirectories(f.getKey().getParent());
             Files.writeString(f.getKey(), f.getValue(), StandardCharsets.UTF_8);
         }
-        System.out.printf("Wrote %d checks to %s (%d approved, %d unknown: current behavior locked). Removed %d stale checks.%n",
-                files.size(), out, approved, unknown, removed);
+        System.out.printf("Wrote %d checks to %s (%d approved, %d unknown: current behavior locked%s). Removed %d stale checks.%n",
+                files.size(), out, approved, unknown,
+                awaiting == 0 ? "" : ", " + awaiting + " bug claims awaiting a second approver: still locked", removed);
         if (!skipped.isEmpty()) {
             System.out.println("\nNo check for:");
             skipped.forEach(line -> System.out.println("  - " + line));
@@ -287,6 +293,24 @@ public final class Main {
         return r.passed() ? 0 : 4;
     }
 
+    /** Starts the local review screen and keeps running until stopped (Ctrl+C). */
+    private static int review(Map<String, String> options) throws Exception {
+        Path src = required(options, "--src");
+        Path rulesDir = required(options, "--rules");
+        String reviewer = options.get("--reviewer");
+        if (reviewer == null || reviewer.isBlank()) {
+            throw new IllegalArgumentException("Missing --reviewer (your name, as it should appear in the rule files)");
+        }
+        int port = Integer.parseInt(options.getOrDefault("--port", "8765"));
+        ReviewServer server = new ReviewServer(src, rulesDir, reviewer, LocalDate.now().toString());
+        String address = server.start(port);
+        System.out.println("Review screen for " + rulesDir + ", reviewing as " + reviewer.strip() + ":");
+        System.out.println("  " + address);
+        System.out.println("Only this machine can open it. Answers are written to the rule files. Press Ctrl+C to stop.");
+        Thread.currentThread().join();
+        return 0;
+    }
+
     private static ChangedLines changedLines(Map<String, String> options) throws Exception {
         String diff = options.get("--diff");
         return diff == null ? null : ChangedLines.parse(Files.readString(Path.of(diff)));
@@ -376,6 +400,7 @@ public final class Main {
                   rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
                   rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
                   rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [proposer options]
+                  rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765]
                   rulekeeper mutation-targets --src <dir> --rules <dir> [--diff <unified diff>]
                   rulekeeper mutation --src <dir> --rules <dir> --pit-report <mutations.xml> [--diff <unified diff>] [--out <file.md>]
 
@@ -386,6 +411,8 @@ public final class Main {
                 checks  turns approved and unknown rules into plain JUnit 5 tests; exits 3 if a rule is invalid
                 propose asks an AI model you choose to guess a sentence and properties for draft rules;
                         every guess is checked, and nothing is ever approved
+                review  opens a local page (127.0.0.1) to answer keep / bug / don't know for each rule;
+                        a bug claim needs a second, different person before it unlocks behavior
                 mutation-targets  prints the classes PIT should mutate: rule-covered methods the diff touches
                 mutation  reads PIT's report; exits 4 if a touched rule-covered method has checks that notice no change
                 """;

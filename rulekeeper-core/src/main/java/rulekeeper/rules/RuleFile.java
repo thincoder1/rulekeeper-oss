@@ -57,7 +57,7 @@ public final class RuleFile {
                 # To decide, set status and fill in decision:
                 #   approved  the examples are correct; any change to them fails the generated check
                 #   unknown   not sure; current behavior stays locked until someone decides
-                #   bug       the examples show wrong behavior; needs second-approver (a different person)
+                #   bug       the examples show wrong behavior; stays locked until a different person fills in second-approver
                 """);
         y.append("id: ").append(quote(rule.id())).append('\n');
         y.append("source: ").append(quote(rule.source())).append('\n');
@@ -68,7 +68,7 @@ public final class RuleFile {
         y.append("  by: ").append(quote(d.by())).append('\n');
         y.append("  at: ").append(quote(d.at())).append("   # date, for example 2026-12-16\n");
         y.append("  reason: ").append(quote(d.reason())).append('\n');
-        y.append("  second-approver: ").append(quote(d.secondApprover())).append("   # required for bug\n");
+        y.append("  second-approver: ").append(quote(d.secondApprover())).append("   # for bug: a different person who confirms the claim\n");
         Rule.Proposal pr = rule.proposal();
         y.append("proposal:   # filled in by the AI rule proposer: a guess with sources, never a decision\n");
         y.append("  by: ").append(quote(pr.by())).append('\n');

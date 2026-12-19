@@ -1,0 +1,70 @@
+# RuleKeeper on every change: build and test, refuse stale or invalid rule checks, and prove the
+# checks still catch the planted bugs and can fail (mutation gate). On a pull request the mutation
+# gate judges only the rule-covered money methods the pull request changes.
+name: RuleKeeper
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rulekeeper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the mutation gate diffs against the pull request's base branch
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and run all tests
+        run: mvn -B verify
+
+      - name: Rules valid and generated checks up to date
+        run: |
+          java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar checks \
+            --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
+          if [ -n "$(git status --porcelain -- minibank-demo/src/test/java)" ]; then
+            echo "::error::Generated checks are out of date with the rule files. Run the checks command and commit the result."
+            git status --short -- minibank-demo/src/test/java
+            exit 1
+          fi
+
+      - name: Before/after diff catches the planted bugs (M1)
+        run: ./scripts/check-planted-bugs.sh
+
+      - name: Generated checks catch the planted bugs (M2)
+        run: ./scripts/check-generated-checks.sh
+
+      - name: Mutation gate (can the checks fail?)
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            ./scripts/check-mutation-gate.sh "origin/${{ github.base_ref }}"
+          else
+            ./scripts/check-mutation-gate.sh
+          fi
+
+      - name: Mutation report in the run summary
+        if: always()
+        run: |
+          if [ -f target/mutation-gate/report.md ]; then
+            cat target/mutation-gate/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: rulekeeper-reports
+          path: |
+            target/mutation-gate/
+            target/planted-bug-check/*/behavior-diff.md
+          if-no-files-found: ignore

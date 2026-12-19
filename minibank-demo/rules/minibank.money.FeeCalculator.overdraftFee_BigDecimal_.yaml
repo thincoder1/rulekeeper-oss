@@ -4,7 +4,7 @@
 # To decide, set status and fill in decision:
 #   approved  the examples are correct; any change to them fails the generated check
 #   unknown   not sure; current behavior stays locked until someone decides
-#   bug       the examples show wrong behavior; needs second-approver (a different person)
+#   bug       the examples show wrong behavior; stays locked until a different person fills in second-approver
 id: "minibank.money.FeeCalculator.overdraftFee(BigDecimal)"
 source: "minibank/money/FeeCalculator.java:24"
 status: unknown   # draft | approved | unknown | bug
@@ -13,7 +13,7 @@ decision:
   by: "demo setup (Claude), not a person's approval"
   at: "2026-12-15"   # date, for example 2026-12-16
   reason: "Demo data. No person has reviewed these examples yet, so they are locked as unknown."
-  second-approver: ""   # required for bug
+  second-approver: ""   # for bug: a different person who confirms the claim
 properties:   # optional; each one is checked against every example
   rounding: ""   # for example HALF_UP; must match the source
   scale: 2   # every numeric result has exactly this many decimal places
