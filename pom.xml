@@ -17,6 +17,7 @@
         <module>rulekeeper-core</module>
         <module>minibank-demo</module>
         <module>rulekeeper-ai-claude</module>
+        <module>rulekeeper-ai-gemini</module>
     </modules>
 
     <properties>
