@@ -159,6 +159,48 @@ class ProposalRunnerTest {
     }
 
     @Test
+    void includesSameClassHelpersButNothingElse() throws Exception {
+        Files.writeString(src.resolve("demo/Loans.java"), """
+                package demo;
+
+                import java.math.BigDecimal;
+                import java.math.RoundingMode;
+
+                public class Loans {
+                    public BigDecimal monthly(BigDecimal principal, int months) {
+                        return this.payment(principal, months);
+                    }
+
+                    private BigDecimal payment(BigDecimal principal, int periods) {
+                        return round(principal.divide(BigDecimal.valueOf(periods), 10, RoundingMode.HALF_UP));
+                    }
+
+                    private static BigDecimal round(BigDecimal value) {
+                        return value.setScale(2, RoundingMode.HALF_UP);
+                    }
+
+                    public BigDecimal unrelated(BigDecimal x) {
+                        return x.setScale(2, RoundingMode.DOWN);
+                    }
+                }
+                """);
+        MethodFinding monthly = new MoneyScanner().scan(src).stream()
+                .filter(f -> f.id().equals("demo.Loans.monthly(BigDecimal,int)")).findFirst().orElseThrow();
+        MethodSource source = MethodSource.of(src, monthly);
+        assertTrue(source.helpers().startsWith("11|     private BigDecimal payment("), source.helpers());
+        assertTrue(source.helpers().contains("15|     private static BigDecimal round("), source.helpers());
+        assertTrue(!source.helpers().contains("unrelated"), source.helpers());
+        assertTrue(source.quotes(16, "value.setScale(2, RoundingMode.HALF_UP)"), "helper lines can be cited");
+
+        ProposalRequest request = new ProposalRequest("id", "demo/Loans.java", source.method(), source.fields(),
+                source.helpers(), List.of("principal", "months"), List.of(), List.of());
+        assertTrue(request.prompt().contains("<helper_methods>"), request.prompt());
+        assertTrue(!ProposalRunner.request(RuleFile.read(rules.resolve(RuleFile.fileName(ID))), findings.get(ID),
+                MethodSource.of(src, findings.get(ID)), 40).prompt().contains("<helper_methods>"),
+                "no helper section for a method that calls no same-class method");
+    }
+
+    @Test
     void methodSourceChecksCitations() throws Exception {
         MethodSource source = MethodSource.of(src, findings.get(ID));
         assertTrue(source.quotes(15, "  fee.max(MIN).min(MAX) "));
