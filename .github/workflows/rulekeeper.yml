@@ -60,11 +60,30 @@ jobs:
             cat target/mutation-gate/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Evidence for auditors. Signed when the repository has a RULEKEEPER_SIGNING_KEY secret (the
+      # private-key.pem written by `rulekeeper keygen`); otherwise written unsigned. The mutation result is
+      # included only on main, where the gate judges every method.
+      - name: Evidence for auditors
+        if: always()
+        env:
+          RULEKEEPER_SIGNING_KEY: ${{ secrets.RULEKEEPER_SIGNING_KEY }}
+        run: |
+          pit=()
+          if [ "${{ github.event_name }}" != "pull_request" ] && [ -f minibank-demo/target/pit-reports/mutations.xml ]; then
+            pit=(--pit-report minibank-demo/target/pit-reports/mutations.xml)
+          fi
+          java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar evidence \
+            --src minibank-demo/src/main/java --rules minibank-demo/rules --checks minibank-demo/src/test/java \
+            --test-reports minibank-demo/target/surefire-reports ${pit[@]+"${pit[@]}"} \
+            --commit "${{ github.sha }}" --private-key-env RULEKEEPER_SIGNING_KEY --out target/evidence
+          cat target/evidence/evidence.md >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: rulekeeper-reports
           path: |
             target/mutation-gate/
+            target/evidence/
             target/planted-bug-check/*/behavior-diff.md
           if-no-files-found: ignore

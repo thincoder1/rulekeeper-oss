@@ -105,6 +105,20 @@ public final class MutationReport {
     private static final Pattern TEST_CLASS = Pattern.compile("\\[class:([^\\]]+)\\]");
     private static final Pattern TEST_METHOD = Pattern.compile("\\[(?:method|test-template):([^(\\]]+)");
 
+    /** Every money method in {@code src} with the lines it spans and its rule from {@code rulesDir}, if any. */
+    public static List<Method> methods(Path src, Path rulesDir) throws IOException {
+        Map<String, Rule> rules = new TreeMap<>();
+        for (Rule rule : rulekeeper.rules.RuleFile.readAll(rulesDir).values()) {
+            rules.put(rule.id(), rule);
+        }
+        List<Method> methods = new ArrayList<>();
+        for (MethodFinding f : new rulekeeper.scan.MoneyScanner().scan(src)) {
+            rulekeeper.scan.MethodSource source = rulekeeper.scan.MethodSource.of(src, f);
+            methods.add(new Method(f, f.line(), source.lastLine(), rules.get(f.id())));
+        }
+        return methods;
+    }
+
     /** Binary names of the classes holding touched rule-covered methods: what PIT should mutate. */
     public static List<String> targets(List<Method> methods, ChangedLines changed) {
         Set<String> classes = new TreeSet<>();

@@ -15,6 +15,10 @@ import java.time.LocalDate;
 import java.util.ServiceLoader;
 import java.util.TreeMap;
 
+import rulekeeper.evidence.Evidence;
+import rulekeeper.evidence.EvidenceVerifier;
+import rulekeeper.evidence.Json;
+import rulekeeper.evidence.Signing;
 import rulekeeper.mutation.ChangedLines;
 import rulekeeper.mutation.MutationReport;
 import rulekeeper.propose.ProposalRunner;
@@ -71,6 +75,9 @@ public final class Main {
                 case "mutation-targets" -> mutationTargets(options);
                 case "mutation" -> mutation(options);
                 case "review" -> review(options);
+                case "keygen" -> keygen(options);
+                case "evidence" -> evidence(options);
+                case "verify-evidence" -> verifyEvidence(options);
                 default -> {
                     System.err.println("Unknown command: " + args[0] + "\n\n" + usage());
                     yield 2;
@@ -293,6 +300,79 @@ public final class Main {
         return r.passed() ? 0 : 4;
     }
 
+    /** Writes a new Ed25519 key pair for signing evidence. The private key never leaves the folder given. */
+    private static int keygen(Map<String, String> options) throws Exception {
+        Path out = required(options, "--out", false);
+        String fingerprint = Signing.generateKeys(out);
+        System.out.println("Wrote " + out.resolve("private-key.pem") + " (keep secret; readable only by you) and "
+                + out.resolve("public-key.pem") + " (give to auditors).");
+        System.out.println("Key fingerprint (SHA-256): " + fingerprint);
+        return 0;
+    }
+
+    /** Writes evidence.json and evidence.md, and evidence.json.sig when a private key is given. */
+    private static int evidence(Map<String, String> options) throws Exception {
+        Path src = required(options, "--src");
+        Path rulesDir = required(options, "--rules");
+        Path checks = required(options, "--checks");
+        Path out = required(options, "--out", false);
+        Path reports = options.containsKey("--test-reports") ? required(options, "--test-reports") : null;
+        Path pit = options.containsKey("--pit-report") ? required(options, "--pit-report") : null;
+        Evidence.Inputs in = new Evidence.Inputs(src, rulesDir, checks, reports, pit, options.getOrDefault("--commit", ""),
+                options.getOrDefault("--date", LocalDate.now().toString()));
+        Map<String, Object> evidence = Evidence.build(in);
+        byte[] json = Json.write(evidence).getBytes(StandardCharsets.UTF_8);
+        Files.createDirectories(out);
+        Files.write(out.resolve("evidence.json"), json);
+        Files.writeString(out.resolve("evidence.md"), Evidence.markdown(evidence), StandardCharsets.UTF_8);
+        String keyPem = null;
+        if (options.containsKey("--private-key")) {
+            keyPem = Files.readString(required(options, "--private-key"));
+        } else if (options.containsKey("--private-key-env")) {
+            keyPem = System.getenv(options.get("--private-key-env"));
+            if (keyPem == null || keyPem.isBlank()) {
+                System.out.println("Environment variable " + options.get("--private-key-env") + " is empty: evidence written UNSIGNED.");
+                keyPem = null;
+            }
+        }
+        if (keyPem != null) {
+            Files.writeString(out.resolve("evidence.json.sig"), Signing.sign(json, keyPem));
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> summary = (Map<String, Object>) evidence.get("summary");
+        System.out.printf("Evidence written to %s (%s): %s rules, %s money methods, %s not covered.%n", out,
+                keyPem == null ? "unsigned" : "signed", summary.get("rules"), summary.get("moneyMethods"), summary.get("moneyMethodsNotCovered"));
+        return 0;
+    }
+
+    /** Checks an evidence file's signature and, if folders are given, that the files still match it. */
+    private static int verifyEvidence(Map<String, String> options) throws Exception {
+        Path evidence = required(options, "--evidence");
+        Path signature = options.containsKey("--signature") ? required(options, "--signature")
+                : required(options, "--evidence").resolveSibling(evidence.getFileName() + ".sig");
+        if (!Files.isRegularFile(signature)) {
+            throw new IllegalArgumentException("No signature file " + signature + " (pass --signature)");
+        }
+        Path publicKey = required(options, "--public-key");
+        Path rulesDir = options.containsKey("--rules") ? required(options, "--rules") : null;
+        Path src = options.containsKey("--src") ? required(options, "--src") : null;
+        Path checks = options.containsKey("--checks") ? required(options, "--checks") : null;
+        EvidenceVerifier.Result r = EvidenceVerifier.verify(Files.readAllBytes(evidence), Files.readString(signature),
+                Files.readString(publicKey), src, rulesDir, checks);
+        System.out.println("Signature: " + r.signature().message()
+                + (r.signature().valid() ? " (key " + r.signature().keyFingerprint() + ")" : ""));
+        if (rulesDir == null) {
+            System.out.println("Files: not checked (pass --rules, and --src and --checks, to compare them with the evidence).");
+        } else if (r.mismatches().isEmpty()) {
+            System.out.println("Files: all " + r.filesChecked() + " match the fingerprints in the evidence.");
+        } else {
+            System.out.println("Files: " + r.mismatches().size() + " of " + r.filesChecked() + " do NOT match:");
+            r.mismatches().forEach(m -> System.out.println("  - " + m));
+        }
+        System.out.println(r.passed() ? "VERIFIED" : "NOT VERIFIED");
+        return r.passed() ? 0 : 5;
+    }
+
     /** Starts the local review screen and keeps running until stopped (Ctrl+C). */
     private static int review(Map<String, String> options) throws Exception {
         Path src = required(options, "--src");
@@ -317,16 +397,7 @@ public final class Main {
     }
 
     private static List<MutationReport.Method> mutationMethods(Path src, Path rulesDir) throws Exception {
-        Map<String, Rule> rules = new HashMap<>();
-        for (Rule rule : RuleFile.readAll(rulesDir).values()) {
-            rules.put(rule.id(), rule);
-        }
-        List<MutationReport.Method> methods = new ArrayList<>();
-        for (MethodFinding f : new MoneyScanner().scan(src)) {
-            MethodSource source = MethodSource.of(src, f);
-            methods.add(new MutationReport.Method(f, f.line(), source.lastLine(), rules.get(f.id())));
-        }
-        return methods;
+        return MutationReport.methods(src, rulesDir);
     }
 
     private static int removeStale(Path out, java.util.Set<Path> keep) throws Exception {
@@ -401,6 +472,12 @@ public final class Main {
                   rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
                   rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [proposer options]
                   rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765]
+                  rulekeeper keygen --out <folder>
+                  rulekeeper evidence --src <dir> --rules <dir> --checks <test source dir> --out <folder>
+                             [--test-reports <dir>] [--pit-report <mutations.xml>] [--commit <id>]
+                             [--private-key <file> | --private-key-env <VARIABLE>]
+                  rulekeeper verify-evidence --evidence <evidence.json> --public-key <file> [--signature <file>]
+                             [--rules <dir> --src <dir> --checks <dir>]
                   rulekeeper mutation-targets --src <dir> --rules <dir> [--diff <unified diff>]
                   rulekeeper mutation --src <dir> --rules <dir> --pit-report <mutations.xml> [--diff <unified diff>] [--out <file.md>]
 
@@ -413,6 +490,9 @@ public final class Main {
                         every guess is checked, and nothing is ever approved
                 review  opens a local page (127.0.0.1) to answer keep / bug / don't know for each rule;
                         a bug claim needs a second, different person before it unlocks behavior
+                keygen  writes an Ed25519 key pair for signing evidence
+                evidence  writes evidence.json (signed if a key is given) and a readable evidence.md for auditors
+                verify-evidence  checks the signature and that files still match; exits 5 if not verified
                 mutation-targets  prints the classes PIT should mutate: rule-covered methods the diff touches
                 mutation  reads PIT's report; exits 4 if a touched rule-covered method has checks that notice no change
                 """;
