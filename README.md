@@ -4,7 +4,7 @@ RuleKeeper finds the money rules hidden in Java code (rounding, interest, fees, 
 
 It is being built for regulated Java teams (banks, insurers, fintechs) whose code is now partly written by AI, and who must show auditors that changes still follow the business rules. The verdict never comes from AI: examples are produced by running the code, and comparisons are computed.
 
-> **Status: milestone M3 in progress.** The scanner, behavior sampler, before/after comparison, rule files, JUnit check generator, AI rule proposer, mutation gate, review screen with maker-checker, and a GitHub Actions workflow work. Signed evidence comes next (see Roadmap).
+> **Status: milestone M3 done.** The scanner, behavior sampler, before/after comparison, rule files, JUnit check generator, AI rule proposer, mutation gate, review screen with maker-checker, and a GitHub Actions workflow work. Signed evidence comes next (see Roadmap).
 
 ## What it does today
 
@@ -199,7 +199,7 @@ docs/                sample outputs
 | M0 | Validate the problem | Done through desk research; user interviews deferred to M4/M5 |
 | M1 | Demo app, scanner, behavior sampler, before/after diff | **Done** |
 | M2 | YAML rule format, JUnit check generator, AI rule proposer, PIT mutation gate | **Done** |
-| M3 | Review screen (keep / bug / don't know), maker-checker approvals, GitHub Actions step | In progress: all three built; first CI run on GitHub pending |
+| M3 | Review screen (keep / bug / don't know), maker-checker approvals, GitHub Actions step | **Done** |
 | M4 | Signed evidence report, open-source release, benchmark, public write-up | |
 | M5 | Pilots with 2 to 3 teams | |
 
