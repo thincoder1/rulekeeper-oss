@@ -26,6 +26,14 @@ public final class CheckGenerator {
         }
     }
 
+    /** Simple name of the check class generated for {@code finding}, for example {@code Fees_wireFee_BigDecimal_RuleCheckTest}. */
+    public static String checkClassName(MethodFinding finding) {
+        String binary = finding.binaryClassName();
+        String nestedName = binary.substring(binary.lastIndexOf('.') + 1);
+        return nestedName.replace('$', '_') + "_" + finding.methodName()
+                + finding.params().stream().map(p -> "_" + p.simpleType()).collect(Collectors.joining()) + "_RuleCheckTest";
+    }
+
     public static Generated generate(Rule rule, String ruleFileName, MethodFinding finding) {
         if (!rule.status().locksBehavior()) {
             return skip("status is " + rule.status().yaml() + "; only approved and unknown rules become checks");
@@ -50,8 +58,7 @@ public final class CheckGenerator {
         String pkg = dot < 0 ? "" : binary.substring(0, dot);
         String nestedName = binary.substring(dot + 1);
         String typeInCode = nestedName.replace('$', '.');
-        String className = nestedName.replace('$', '_') + "_" + finding.methodName()
-                + finding.params().stream().map(p -> "_" + p.simpleType()).collect(Collectors.joining()) + "_RuleCheckTest";
+        String className = checkClassName(finding);
         List<String> names = finding.params().stream().map(MethodFinding.Param::name).toList();
         String receiver = finding.isStatic() ? typeInCode : "new " + typeInCode + "()";
         String call = receiver + "." + finding.methodName() + "(" + String.join(", ", conversions) + ")";

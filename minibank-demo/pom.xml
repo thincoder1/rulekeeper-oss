@@ -36,4 +36,56 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!--
+            Mutation gate (M2). Only the checks RuleKeeper generated are run against the mutants, so the
+            report says which rule checks can fail. Run with:
+              mvn -f minibank-demo/pom.xml -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage
+            -Drulekeeper.mutate=a.B,c.D narrows the mutated classes (the gate script passes the classes whose
+            rule-covered methods a change touched). Report: target/pit-reports/mutations.xml
+        -->
+        <profile>
+            <id>mutation</id>
+            <properties>
+                <rulekeeper.mutate>minibank.money.*</rulekeeper.mutate>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <version>1.31.0</version>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.pitest</groupId>
+                                <artifactId>pitest-junit5-plugin</artifactId>
+                                <version>1.2.3</version>
+                            </dependency>
+                        </dependencies>
+                        <configuration>
+                            <targetClasses>${rulekeeper.mutate}</targetClasses>
+                            <targetTests>
+                                <param>*_RuleCheckTest</param>
+                            </targetTests>
+                            <outputFormats>
+                                <param>XML</param>
+                            </outputFormats>
+                            <!-- Money code is mostly BigDecimal calls, which the default mutators barely touch:
+                                 add PIT's BigDecimal mutator, constant changes (scale 2 -> 3) and removed conditions. -->
+                            <mutators>
+                                <mutator>STRONGER</mutator>
+                                <mutator>EXPERIMENTAL_BIG_DECIMAL</mutator>
+                                <mutator>INLINE_CONSTS</mutator>
+                                <mutator>REMOVE_CONDITIONALS</mutator>
+                            </mutators>
+                            <fullMutationMatrix>true</fullMutationMatrix>
+                            <timestampedReports>false</timestampedReports>
+                            <threads>4</threads>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

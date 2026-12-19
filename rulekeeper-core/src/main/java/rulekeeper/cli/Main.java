@@ -15,6 +15,8 @@ import java.time.LocalDate;
 import java.util.ServiceLoader;
 import java.util.TreeMap;
 
+import rulekeeper.mutation.ChangedLines;
+import rulekeeper.mutation.MutationReport;
 import rulekeeper.propose.ProposalRunner;
 import rulekeeper.propose.RuleProposer;
 
@@ -28,6 +30,7 @@ import rulekeeper.sample.BehaviorDiff;
 import rulekeeper.sample.BehaviorSampler;
 import rulekeeper.sample.ExampleTable;
 import rulekeeper.scan.MethodFinding;
+import rulekeeper.scan.MethodSource;
 import rulekeeper.scan.MoneyScanner;
 
 /**
@@ -64,6 +67,8 @@ public final class Main {
                 case "rules" -> rules(options);
                 case "checks" -> checks(options);
                 case "propose" -> propose(options);
+                case "mutation-targets" -> mutationTargets(options);
+                case "mutation" -> mutation(options);
                 default -> {
                     System.err.println("Unknown command: " + args[0] + "\n\n" + usage());
                     yield 2;
@@ -243,6 +248,63 @@ public final class Main {
     }
 
     /** Deletes generated check files (recognised by their first line) that this run did not produce. */
+    /** Prints the classes PIT should mutate: those holding approved or unknown rules touched by the change. */
+    private static int mutationTargets(Map<String, String> options) throws Exception {
+        Path src = required(options, "--src");
+        Path rulesDir = required(options, "--rules");
+        List<MutationReport.Method> methods = mutationMethods(src, rulesDir);
+        System.out.println(String.join(",", MutationReport.targets(methods, changedLines(options))));
+        return 0;
+    }
+
+    /** Reads PIT's report and judges whether the generated checks of touched rule-covered methods can fail. */
+    private static int mutation(Map<String, String> options) throws Exception {
+        Path src = required(options, "--src");
+        Path rulesDir = required(options, "--rules");
+        Path pit = required(options, "--pit-report");
+        ChangedLines changed = changedLines(options);
+        List<MutationReport.Method> methods = mutationMethods(src, rulesDir);
+        MutationReport.Result r = MutationReport.analyze(methods, MutationReport.readPit(pit), changed);
+        String scope = changed == null ? "every rule-covered money method" : "rule-covered money methods touched by "
+                + options.get("--diff");
+        String md = MutationReport.markdown(r, scope);
+        String out = options.get("--out");
+        if (out != null) {
+            Path file = Path.of(out);
+            if (file.getParent() != null) {
+                Files.createDirectories(file.getParent());
+            }
+            Files.writeString(file, md);
+        }
+        int real = r.methods().stream().mapToInt(MutationReport.MethodResult::realMutants).sum();
+        int noticed = r.methods().stream().mapToInt(MutationReport.MethodResult::realNoticed).sum();
+        System.out.printf("Mutation gate %s: %d methods judged, checks noticed %d of %d changes; %d problems, %d checks that never failed.%n",
+                r.passed() ? "passed" : "FAILED", r.methods().size(), noticed, real, r.problems().size(), r.warnings().size());
+        r.problems().forEach(p -> System.out.println("  PROBLEM: " + p));
+        if (out != null) {
+            System.out.println("Report: " + out);
+        }
+        return r.passed() ? 0 : 4;
+    }
+
+    private static ChangedLines changedLines(Map<String, String> options) throws Exception {
+        String diff = options.get("--diff");
+        return diff == null ? null : ChangedLines.parse(Files.readString(Path.of(diff)));
+    }
+
+    private static List<MutationReport.Method> mutationMethods(Path src, Path rulesDir) throws Exception {
+        Map<String, Rule> rules = new HashMap<>();
+        for (Rule rule : RuleFile.readAll(rulesDir).values()) {
+            rules.put(rule.id(), rule);
+        }
+        List<MutationReport.Method> methods = new ArrayList<>();
+        for (MethodFinding f : new MoneyScanner().scan(src)) {
+            MethodSource source = MethodSource.of(src, f);
+            methods.add(new MutationReport.Method(f, f.line(), source.lastLine(), rules.get(f.id())));
+        }
+        return methods;
+    }
+
     private static int removeStale(Path out, java.util.Set<Path> keep) throws Exception {
         if (!Files.isDirectory(out)) {
             return 0;
@@ -314,6 +376,8 @@ public final class Main {
                   rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
                   rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
                   rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [proposer options]
+                  rulekeeper mutation-targets --src <dir> --rules <dir> [--diff <unified diff>]
+                  rulekeeper mutation --src <dir> --rules <dir> --pit-report <mutations.xml> [--diff <unified diff>] [--out <file.md>]
 
                 scan    finds money methods and classifies them (pure, side effects, nondeterministic)
                 sample  also runs the pure ones on boundary inputs and records example tables
@@ -322,6 +386,8 @@ public final class Main {
                 checks  turns approved and unknown rules into plain JUnit 5 tests; exits 3 if a rule is invalid
                 propose asks an AI model you choose to guess a sentence and properties for draft rules;
                         every guess is checked, and nothing is ever approved
+                mutation-targets  prints the classes PIT should mutate: rule-covered methods the diff touches
+                mutation  reads PIT's report; exits 4 if a touched rule-covered method has checks that notice no change
                 """;
     }
 
