@@ -54,7 +54,7 @@ class ClaudeRuleProposerTest {
 
     @Test
     void schemaIsStrict() {
-        Map<String, Object> schema = ProposalFormat.schema();
+        Map<String, Object> schema = rulekeeper.propose.ProposalSpec.schema();
         assertEquals(false, schema.get("additionalProperties"));
         @SuppressWarnings("unchecked")
         Map<String, Object> properties = (Map<String, Object>) schema.get("properties");

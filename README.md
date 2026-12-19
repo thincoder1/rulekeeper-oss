@@ -82,7 +82,9 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar checks \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
 ```
 
-Optionally, have an AI model propose a sentence and properties for each draft first. The proposer is a separate module, so `rulekeeper-core` keeps no third-party dependencies:
+Optionally, have an AI model propose a sentence and properties for each draft first. Each proposer is a separate module, so `rulekeeper-core` keeps no third-party dependencies. All proposers send the same instructions and are checked the same way.
+
+With Claude (`rulekeeper-ai-claude`):
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL can point at your own gateway
@@ -90,8 +92,17 @@ java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar:rulekeeper-a
   rulekeeper.cli.Main propose --src minibank-demo/src/main/java --rules minibank-demo/rules --proposer claude
 ```
 
+With Gemini (`rulekeeper-ai-gemini`), using a Gemini API key from Google AI Studio:
+
+```bash
+export GOOGLE_API_KEY=...   # create one at https://aistudio.google.com/apikey
+java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar:rulekeeper-ai-gemini/target/rulekeeper-ai-gemini-0.1.0-SNAPSHOT.jar:rulekeeper-ai-gemini/target/lib/*" \
+  rulekeeper.cli.Main propose --src minibank-demo/src/main/java --rules minibank-demo/rules --proposer gemini
+```
+
 - Sent per draft method: its source lines, its class's field declarations and up to 40 recorded examples. Nothing else from the codebase.
 - Default mode is one Message Batch (half price, usually done within an hour). Stopping and rerunning collects the same batch instead of paying again. `--mode sync` asks one method at a time, with server-side refusal fallbacks on. `--model` (default `claude-opus-5-5`) and `--effort` (default `high`) are optional.
+- Gemini asks one method at a time, pausing `--pause-seconds` (default 5) between requests to stay under free-tier rate limits; a method that hits a limit is asked again on the next run. `--model` defaults to `gemini-3.8-flash`. **On Google's free tier, what you send may be used to improve Google's products and read by human reviewers:** use it only for code you may share, such as this demo. Customer code needs a paid tier or an on-premises model.
 - Each guess lands in the rule's `proposal:` section with who proposed it, when, and the cited lines. Properties that a recorded example contradicts are dropped and listed under `proposal.rejected`. A guess with no real cited line is discarded. The status stays `draft`.
 
 A person decides each rule by editing its file: `approved`, `unknown` (not sure, but behavior stays locked) or `bug` (needs a second, different approver). Only `approved` and `unknown` rules become checks. A rule may also state a few fixed properties (rounding, scale, minimum, maximum, never negative, never decreases in an input); each must hold for every recorded example or the rule is rejected.
@@ -106,7 +117,7 @@ rulekeeper sample --src <dir> --classes <dir> --out <dir> [--max-cases 60]
 rulekeeper diff   --baseline <examples dir> --current <examples dir> [--out <file.md>]
 rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
 rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
-rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [--mode batch|sync] [--model id] [--effort high]
+rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [--mode batch|sync] [--model id] [--effort high] [--pause-seconds 5]
 ```
 
 Exit codes: 0 success, 1 recorded behavior changed (`diff`), 2 usage or input error, 3 invalid rules (`checks`).
@@ -115,7 +126,8 @@ Exit codes: 0 success, 1 recorded behavior changed (`diff`), 2 usage or input er
 
 ```
 rulekeeper-core/     scanner, input generator, sampler, diff, rules, check generator, reports, command line
-rulekeeper-ai-claude/ optional AI rule proposer for Claude (the only module with third-party dependencies)
+rulekeeper-ai-claude/ optional AI rule proposer for Claude (third-party dependencies stay in the ai modules)
+rulekeeper-ai-gemini/ optional AI rule proposer for Gemini
 minibank-demo/       demo bank with money rules, typical tests, planted-bugs/, rules/ and generated *_RuleCheckTest checks
 scripts/             check-planted-bugs.sh (diff, M1), check-generated-checks.sh (generated checks, M2)
 docs/                sample outputs

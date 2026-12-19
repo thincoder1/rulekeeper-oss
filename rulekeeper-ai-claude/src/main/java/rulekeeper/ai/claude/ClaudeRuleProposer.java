@@ -26,6 +26,7 @@ import com.anthropic.models.messages.batches.MessageBatchIndividualResponse;
 
 import rulekeeper.propose.Proposal;
 import rulekeeper.propose.ProposalRequest;
+import rulekeeper.propose.ProposalSpec;
 import rulekeeper.propose.RuleProposer;
 
 /**
@@ -100,7 +101,7 @@ public final class ClaudeRuleProposer implements RuleProposer {
                     com.anthropic.models.beta.messages.MessageCreateParams.builder()
                             .model(model)
                             .maxTokens(MAX_TOKENS)
-                            .system(ProposalFormat.SYSTEM_PROMPT)
+                            .system(ProposalSpec.SYSTEM_PROMPT)
                             .addUserMessage(request.prompt())
                             .outputConfig(BetaOutputConfig.builder()
                                     .effort(BetaOutputConfig.Effort.of(effort))
@@ -139,7 +140,7 @@ public final class ClaudeRuleProposer implements RuleProposer {
                         .params(BatchCreateParams.Request.Params.builder()
                                 .model(model)
                                 .maxTokens(MAX_TOKENS)
-                                .system(ProposalFormat.SYSTEM_PROMPT)
+                                .system(ProposalSpec.SYSTEM_PROMPT)
                                 .addUserMessage(requests.get(i).prompt())
                                 .outputConfig(OutputConfig.builder()
                                         .effort(OutputConfig.Effort.of(effort))
@@ -209,13 +210,13 @@ public final class ClaudeRuleProposer implements RuleProposer {
 
     private static JsonOutputFormat.Schema schema() {
         JsonOutputFormat.Schema.Builder b = JsonOutputFormat.Schema.builder();
-        ProposalFormat.schema().forEach((k, v) -> b.putAdditionalProperty(k, JsonValue.from(v)));
+        ProposalSpec.schema().forEach((k, v) -> b.putAdditionalProperty(k, JsonValue.from(v)));
         return b.build();
     }
 
     private static BetaJsonOutputFormat.Schema betaSchema() {
         BetaJsonOutputFormat.Schema.Builder b = BetaJsonOutputFormat.Schema.builder();
-        ProposalFormat.schema().forEach((k, v) -> b.putAdditionalProperty(k, JsonValue.from(v)));
+        ProposalSpec.schema().forEach((k, v) -> b.putAdditionalProperty(k, JsonValue.from(v)));
         return b.build();
     }
 }
