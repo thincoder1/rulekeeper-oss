@@ -51,7 +51,7 @@ public final class MutationReport {
     public record Method(MethodFinding finding, int firstLine, int lastLine, Rule rule) {
 
         boolean locked() {
-            return rule != null && rule.status().locksBehavior();
+            return rule != null && rule.locksBehavior();
         }
 
         boolean contains(String binaryClass, String name, int line) {

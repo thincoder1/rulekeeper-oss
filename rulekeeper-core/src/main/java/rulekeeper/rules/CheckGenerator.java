@@ -35,8 +35,11 @@ public final class CheckGenerator {
     }
 
     public static Generated generate(Rule rule, String ruleFileName, MethodFinding finding) {
-        if (!rule.status().locksBehavior()) {
-            return skip("status is " + rule.status().yaml() + "; only approved and unknown rules become checks");
+        if (!rule.locksBehavior()) {
+            return skip(rule.status() == Rule.Status.BUG
+                    ? "bug confirmed by " + rule.decision().by() + " and " + rule.decision().secondApprover()
+                            + "; the recorded behavior is wrong, so it is no longer locked"
+                    : "status is " + rule.status().yaml() + "; only approved and unknown rules, and unconfirmed bug claims, become checks");
         }
         if (finding.isPrivate()) {
             return skip("private method: a generated check cannot call it; decide the rules of the public methods that use it");
@@ -270,7 +273,9 @@ public final class CheckGenerator {
         Rule.Decision d = rule.decision();
         String who = d.by().isBlank() ? "" : " by " + d.by() + (d.at().isBlank() ? "" : " on " + d.at());
         String meaning = rule.status() == Rule.Status.UNKNOWN
-                ? " (not yet confirmed as correct; current behavior is locked until someone decides)" : "";
+                ? " (not yet confirmed as correct; current behavior is locked until someone decides)"
+                : rule.awaitingSecondApprover()
+                ? " (claimed as a bug, awaiting a second, different approver; current behavior stays locked until then)" : "";
         String reason = d.reason().isBlank() ? "" : ". Reason: " + d.reason();
         return oneLine(rule.status().yaml() + who + meaning + reason);
     }

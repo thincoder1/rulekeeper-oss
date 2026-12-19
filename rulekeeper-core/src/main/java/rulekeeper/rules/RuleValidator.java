@@ -40,9 +40,7 @@ public final class RuleValidator {
                 if (d.by().isBlank() || d.at().isBlank() || d.reason().isBlank()) {
                     problems.add("status is bug but decision.by, decision.at and decision.reason are not all filled in");
                 }
-                if (d.secondApprover().isBlank()) {
-                    problems.add("status is bug but decision.second-approver is empty (a second person must confirm)");
-                } else if (d.secondApprover().trim().equalsIgnoreCase(d.by().trim())) {
+                if (!d.secondApprover().isBlank() && d.secondApprover().trim().equalsIgnoreCase(d.by().trim())) {
                     problems.add("decision.second-approver must be a different person from decision.by");
                 }
             }
@@ -66,7 +64,7 @@ public final class RuleValidator {
                 }
             }
         }
-        if (rule.status().locksBehavior() && rule.examples().isEmpty()) {
+        if (rule.locksBehavior() && rule.examples().isEmpty()) {
             problems.add("rule has no examples, so its check could never fail");
         }
         problems.addAll(propertyProblems(rule, finding));

@@ -28,7 +28,10 @@ public record Rule(String id, String source, Status status, String sentence, Dec
         DRAFT,
         /** The examples are correct. Any change to them fails the check. */
         APPROVED,
-        /** The examples show wrong behavior. Needs a second approver. Not checked until fixed. */
+        /**
+         * The examples show wrong behavior. One person's claim keeps behavior locked; only after a second,
+         * different person confirms it ({@code second-approver}) does the rule stop producing checks.
+         */
         BUG,
         /** Not sure. Current behavior is still locked until someone decides. */
         UNKNOWN;
@@ -46,16 +49,30 @@ public record Rule(String id, String source, Status status, String sentence, Dec
             throw new IllegalArgumentException("status must be draft, approved, bug or unknown, not \"" + value + "\"");
         }
 
-        /** Whether rules with this status become generated checks. */
+        /** Whether rules with this status always become generated checks. See also {@link Rule#locksBehavior()}. */
         public boolean locksBehavior() {
             return this == APPROVED || this == UNKNOWN;
         }
     }
 
     /**
+     * Whether this rule becomes a generated check: approved and unknown rules, and bug claims that a second
+     * person has not yet confirmed (maker-checker: one person alone can never unlock recorded behavior).
+     */
+    public boolean locksBehavior() {
+        return status.locksBehavior() || awaitingSecondApprover();
+    }
+
+    /** A bug claim that a second, different person has not yet confirmed. */
+    public boolean awaitingSecondApprover() {
+        return status == Status.BUG && decision.secondApprover().isBlank();
+    }
+
+    /**
      * Who made the decision. Empty strings mean "not filled in".
      *
-     * @param secondApprover required when the status is {@link Status#BUG} (maker-checker)
+     * @param secondApprover for {@link Status#BUG}: the different person who confirmed the claim (maker-checker);
+     *                       empty while the claim awaits confirmation
      */
     public record Decision(String by, String at, String reason, String secondApprover) {
 
