@@ -17,6 +17,7 @@ It is being built for regulated Java teams (banks, insurers, fintechs) whose cod
 | Compare | Diffs two recorded runs and lists every input whose result changed | No |
 | Draft rules | Writes one rule file per sampled method under `rules/`, with status `draft`. Never changes a rule a person has decided | No |
 | Propose rules (optional) | Asks an AI model you choose to guess a one-sentence rule and properties for each draft. Every guess is checked: cited lines must exist, properties must hold for every recorded example. Nothing is ever approved | Yes, only to propose |
+| Evidence | Writes `evidence.json` for auditors (who decided each rule and when, fingerprints of the rule, the code and its check, test and mutation results, every method not covered, the tool's limits), signed with your own Ed25519 key, plus a readable `evidence.md` | No |
 | Generate checks | Turns `approved` and `unknown` rules into plain JUnit 5 tests that need nothing from RuleKeeper to run. Invalid rules (missing approver, a property the recorded examples contradict, a rounding mode the source no longer uses) stop the run | No |
 
 No third-party runtime dependencies. RuleKeeper needs only a JDK (21+).
@@ -132,6 +133,7 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar review \
 2. Fails if a rule is invalid or the generated checks are out of date with the rule files.
 3. Runs both planted-bug checks.
 4. Runs the mutation gate: on a pull request, only for rule-covered methods the pull request changes. Its report goes in the run summary and the run's artifacts.
+5. Writes the evidence for auditors into the run summary and the run's artifacts, signed if the repository has a `RULEKEEPER_SIGNING_KEY` secret (see below).
 
 To use it in another Java project, copy the workflow and point `--src`, `--rules` and `--out` at that project's folders (a packaged action comes with the open-source release in M4).
 
@@ -152,6 +154,34 @@ A check that cannot fail proves nothing. The mutation gate uses PIT, a mutation 
 
 On the demo bank: the checks noticed 42 of 47 changes. Of the 5 they missed, 4 give the same result as the original code, and the fifth (a 10-place to 11-place step inside daily interest) very likely does too. Five property checks never failed; the recorded examples did the catching. PIT is configured only in the demo's `mutation` Maven profile, not in `rulekeeper-core`.
 
+## Evidence for auditors (signed)
+
+An auditor needs to know which rules the code must follow, who decided each one, and whether the checks ran and could fail, and to trust that nobody edited the record afterwards.
+
+```bash
+# once: make a key pair (Ed25519, the JDK's own implementation; no outside service)
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar keygen --out ~/rulekeeper-keys
+
+# after the build: write evidence.json, evidence.md and the signature evidence.json.sig
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar evidence \
+  --src minibank-demo/src/main/java --rules minibank-demo/rules --checks minibank-demo/src/test/java \
+  --test-reports minibank-demo/target/surefire-reports --pit-report minibank-demo/target/pit-reports/mutations.xml \
+  --commit "$(git rev-parse HEAD)" --private-key ~/rulekeeper-keys/private-key.pem --out target/evidence
+
+# the auditor: is it signed by the expected key, and do today's files still match it?
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar verify-evidence \
+  --evidence target/evidence/evidence.json --public-key public-key.pem \
+  --rules minibank-demo/rules --src minibank-demo/src/main/java --checks minibank-demo/src/test/java
+```
+
+- **For each rule**, the evidence records: its state (approved, unknown, bug claimed, bug confirmed, draft); who decided it, when and why, and the second approver for a bug; whether AI proposed it; SHA-256 fingerprints of the rule file, the source file and the generated check; whether the check is up to date; its test results; and, if given, how many of the mutation gate's changes its checks noticed.
+- **Every money method without a check** is listed with the reason (not run because of side effects or the clock, no rule, rule still a draft).
+- **The tool's limits** are written into the evidence itself, so the record never claims more than it proves.
+- **The same inputs give byte-identical evidence and signature**, so anyone can rebuild it from the commit and compare.
+- **Verifying** checks the signature and re-fingerprints the files. It exits 5 if the signature does not match, the key is a different one, or a file changed. The signature is a standard Ed25519 signature over the exact bytes of `evidence.json`, so it can be checked without RuleKeeper: `openssl pkeyutl -verify -pubin -inkey public-key.pem -rawin -in evidence.json -sigfile sig.bin` (with the base64 `signature:` line decoded into `sig.bin`).
+- **Keys stay with you.** The private key file is written readable only by you; in GitHub Actions store its contents as the repository secret `RULEKEEPER_SIGNING_KEY` (`gh secret set RULEKEEPER_SIGNING_KEY < private-key.pem`). Give auditors `public-key.pem`. Without a key the evidence is written unsigned and says so.
+- **This repository's key:** CI signs with the key in [`rulekeeper-public-key.pem`](rulekeeper-public-key.pem), fingerprint `dc5cab1030e44a5377340240fcb151d61b1d6685130d2abd6225871d22cbc6ce`. To check a run's evidence, download its `rulekeeper-reports` artifact, check out the commit named in `evidence.json`, and run `verify-evidence` with `--public-key rulekeeper-public-key.pem`. On a pull request that commit is GitHub's temporary merge commit; use the pull request's branch instead.
+
 ## Commands
 
 ```
@@ -163,10 +193,13 @@ rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
 rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [--mode batch|sync] [--model id] [--effort high] [--pause-seconds 5]
 rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765]
 rulekeeper mutation-targets --src <dir> --rules <dir> [--diff <unified diff>]
+rulekeeper keygen --out <folder>
+rulekeeper evidence --src <dir> --rules <dir> --checks <test source dir> --out <folder> [--test-reports <dir>] [--pit-report <mutations.xml>] [--commit <id>] [--date yyyy-mm-dd] [--private-key <file> | --private-key-env <VARIABLE>]
+rulekeeper verify-evidence --evidence <evidence.json> --public-key <file> [--signature <file>] [--rules <dir> --src <dir> --checks <dir>]
 rulekeeper mutation --src <dir> --rules <dir> --pit-report <mutations.xml> [--diff <unified diff>] [--out <file.md>]
 ```
 
-Exit codes: 0 success, 1 recorded behavior changed (`diff`), 2 usage or input error, 3 invalid rules (`checks`), 4 a touched rule-covered method has checks that notice no change (`mutation`).
+Exit codes: 0 success, 1 recorded behavior changed (`diff`), 2 usage or input error, 3 invalid rules (`checks`), 4 a touched rule-covered method has checks that notice no change (`mutation`), 5 evidence not verified (`verify-evidence`).
 
 ## Project layout
 
@@ -177,7 +210,8 @@ rulekeeper-ai-gemini/ optional AI rule proposer for Gemini
 minibank-demo/       demo bank with money rules, typical tests, planted-bugs/, rules/ and generated *_RuleCheckTest checks
 scripts/             check-planted-bugs.sh (diff, M1), check-generated-checks.sh (generated checks, M2), check-mutation-gate.sh (can checks fail, M2)
 docs/                sample outputs
-.github/workflows/   rulekeeper.yml: build, rule checks current, planted-bug checks and mutation gate on every change
+rulekeeper-public-key.pem  public key that checks this repository's CI evidence (the private key is a repository secret)
+.github/workflows/   rulekeeper.yml: build, rule checks current, planted-bug checks, mutation gate and evidence on every change
 ```
 
 ## Known limits (version 0.1)
@@ -187,7 +221,8 @@ docs/                sample outputs
 - Side-effect detection is name-based (types ending in Repository, Client, Dao and similar; field writes; console and file I/O). It errs toward *not* running a method.
 - Rules that span several methods or need a database are out of scope until recorded scenarios arrive in a later version.
 - Example tables are drafts. Nothing is approved until a person decides it in the review screen or in the rule file.
-- Reviewer names are self-declared in the review screen; the commit and pull request review identify people until signed evidence arrives in M4. A confirmed bug records who confirmed it but not when.
+- Reviewer names are self-declared in the review screen; the commit and pull request review identify people. The evidence signature proves the record was not changed after signing and which key signed it, not who typed each name. A confirmed bug records who confirmed it but not when.
+- The evidence trusts the test and mutation reports it is given; rebuild it from the commit to confirm them.
 - Generated checks cannot call private methods; those rules are listed as skipped. Decide the rules of the public methods that use them.
 - A stated rounding mode is checked against the method's own source only, so a method that hands rounding to a helper cannot state it.
 - The mutation gate judges only the kinds of change PIT makes. Passing it shows that the checks notice those changes, not every possible one. Customers' builds need PIT added the way the demo's `mutation` profile does.
@@ -200,7 +235,7 @@ docs/                sample outputs
 | M1 | Demo app, scanner, behavior sampler, before/after diff | **Done** |
 | M2 | YAML rule format, JUnit check generator, AI rule proposer, PIT mutation gate | **Done** |
 | M3 | Review screen (keep / bug / don't know), maker-checker approvals, GitHub Actions step | **Done** |
-| M4 | Signed evidence report, open-source release, benchmark, public write-up | |
+| M4 | Signed evidence report, open-source release, benchmark, public write-up | In progress: signed evidence built |
 | M5 | Pilots with 2 to 3 teams | |
 
 ## License
