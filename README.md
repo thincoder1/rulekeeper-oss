@@ -179,7 +179,8 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar verify-evide
 - **The tool's limits** are written into the evidence itself, so the record never claims more than it proves.
 - **The same inputs give byte-identical evidence and signature**, so anyone can rebuild it from the commit and compare.
 - **Verifying** checks the signature and re-fingerprints the files. It exits 5 if the signature does not match, the key is a different one, or a file changed. The signature is a standard Ed25519 signature over the exact bytes of `evidence.json`, so it can be checked without RuleKeeper: `openssl pkeyutl -verify -pubin -inkey public-key.pem -rawin -in evidence.json -sigfile sig.bin` (with the base64 `signature:` line decoded into `sig.bin`).
-- **Keys stay with you.** The private key file is written readable only by you; in GitHub Actions store its contents as the repository secret `RULEKEEPER_SIGNING_KEY`. Give auditors `public-key.pem`. Without a key the evidence is written unsigned and says so.
+- **Keys stay with you.** The private key file is written readable only by you; in GitHub Actions store its contents as the repository secret `RULEKEEPER_SIGNING_KEY` (`gh secret set RULEKEEPER_SIGNING_KEY < private-key.pem`). Give auditors `public-key.pem`. Without a key the evidence is written unsigned and says so.
+- **This repository's key:** CI signs with the key in [`rulekeeper-public-key.pem`](rulekeeper-public-key.pem), fingerprint `dc5cab1030e44a5377340240fcb151d61b1d6685130d2abd6225871d22cbc6ce`. To check a run's evidence, download its `rulekeeper-reports` artifact, check out the commit named in `evidence.json`, and run `verify-evidence` with `--public-key rulekeeper-public-key.pem`. On a pull request that commit is GitHub's temporary merge commit; use the pull request's branch instead.
 
 ## Commands
 
@@ -209,6 +210,7 @@ rulekeeper-ai-gemini/ optional AI rule proposer for Gemini
 minibank-demo/       demo bank with money rules, typical tests, planted-bugs/, rules/ and generated *_RuleCheckTest checks
 scripts/             check-planted-bugs.sh (diff, M1), check-generated-checks.sh (generated checks, M2), check-mutation-gate.sh (can checks fail, M2)
 docs/                sample outputs
+rulekeeper-public-key.pem  public key that checks this repository's CI evidence (the private key is a repository secret)
 .github/workflows/   rulekeeper.yml: build, rule checks current, planted-bug checks, mutation gate and evidence on every change
 ```
 
