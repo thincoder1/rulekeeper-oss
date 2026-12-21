@@ -235,7 +235,7 @@ rulekeeper-public-key.pem  public key that checks this repository's CI evidence 
 | M1 | Demo app, scanner, behavior sampler, before/after diff | **Done** |
 | M2 | YAML rule format, JUnit check generator, AI rule proposer, PIT mutation gate | **Done** |
 | M3 | Review screen (keep / bug / don't know), maker-checker approvals, GitHub Actions step | **Done** |
-| M4 | Signed evidence report, open-source release, benchmark, public write-up | In progress: signed evidence built, Apache 2.0 license |
+| M4 | Signed evidence report, open-source release, benchmark, public write-up | In progress: signed evidence built, Apache 2.0 license, [benchmark on real code](docs/benchmark/README.md) done |
 | M5 | Pilots with 2 to 3 teams | |
 
 ## License

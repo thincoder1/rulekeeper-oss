@@ -133,4 +133,114 @@ class MoneyScannerTest {
     void skipsInterfaceMethodsWithoutBodies() throws IOException {
         assertTrue(scanFixture().stream().noneMatch(f -> f.methodName().equals("charge")));
     }
+
+    @Test
+    void warnsWhenMoneyIsConvertedToDoubleInsideTheBody() throws IOException {
+        Path root = Files.createTempDirectory("rk-scan-float");
+        Path file = root.resolve("bank/Accrual.java");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, """
+                package bank;
+
+                import java.math.BigDecimal;
+
+                public class Accrual {
+                    public BigDecimal prorate(BigDecimal interest, int totalDays, int days) {
+                        double interestPerDay = interest.doubleValue() / totalDays;
+                        return BigDecimal.valueOf(interestPerDay * days);
+                    }
+
+                    public BigDecimal prorateExactly(BigDecimal interest, int totalDays, int days) {
+                        return interest.multiply(BigDecimal.valueOf(days)).divide(BigDecimal.valueOf(totalDays), 10, java.math.RoundingMode.HALF_EVEN);
+                    }
+
+                    public double ratio(int a, int b) {
+                        double share = (double) a / b;
+                        return share;
+                    }
+                }
+                """);
+        List<MethodFinding> findings = new MoneyScanner().scan(root);
+        MethodFinding prorate = find(findings, "prorate");
+        assertEquals(1, prorate.warnings().size());
+        assertTrue(prorate.warnings().get(0).contains("local variable 'interestPerDay' is double"));
+        assertTrue(prorate.warnings().get(0).contains("BigDecimal 'interest' converted with doubleValue()"));
+        assertTrue(find(findings, "prorateExactly").warnings().isEmpty());
+        assertTrue(findings.stream().noneMatch(f -> f.methodName().equals("ratio")), "plain ratios are not money");
+    }
+
+    @Test
+    void treatsServiceCallsAsSideEffectsAndSeesLombokConstructors() throws IOException {
+        Path root = Files.createTempDirectory("rk-scan-service");
+        Path file = root.resolve("bank/Dividends.java");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, """
+                package bank;
+
+                import java.math.BigDecimal;
+                import lombok.RequiredArgsConstructor;
+
+                @RequiredArgsConstructor
+                public class Dividends {
+                    private final AccountReadPlatformService accounts;
+
+                    public BigDecimal perShare(Long productId, BigDecimal amount) {
+                        int shares = accounts.countShares(productId);
+                        return amount.divide(BigDecimal.valueOf(shares));
+                    }
+                }
+                """);
+        MethodFinding perShare = find(new MoneyScanner().scan(root), "perShare");
+        assertEquals(MethodFinding.Category.SIDE_EFFECTS, perShare.category());
+        assertTrue(perShare.reasons().get(0).contains("AccountReadPlatformService.countShares()"));
+        assertFalse(perShare.classHasNoArgConstructor());
+    }
+
+    @Test
+    void seesStateChangesMadeThroughSameClassMethodsAndGeneratedSetters() throws IOException {
+        Path root = Files.createTempDirectory("rk-scan-self");
+        Path file = root.resolve("bank/Installment.java");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, """
+                package bank;
+
+                import java.math.BigDecimal;
+                import lombok.Setter;
+
+                @Setter
+                public class Installment {
+                    private BigDecimal principal;
+                    private BigDecimal interest;
+
+                    public void updatePrincipal(BigDecimal principal) {
+                        setPrincipal(principal);
+                    }
+
+                    public void updateInterest(BigDecimal interest) {
+                        store(interest);
+                    }
+
+                    private void store(BigDecimal value) {
+                        this.interest = value;
+                    }
+
+                    public BigDecimal half(BigDecimal amount) {
+                        return scaled(amount.divide(new BigDecimal("2")));
+                    }
+
+                    private BigDecimal scaled(BigDecimal value) {
+                        return value.setScale(2, java.math.RoundingMode.HALF_EVEN);
+                    }
+                }
+                """);
+        List<MethodFinding> findings = new MoneyScanner().scan(root);
+        MethodFinding principal = find(findings, "updatePrincipal");
+        assertEquals(MethodFinding.Category.SIDE_EFFECTS, principal.category());
+        assertTrue(principal.reasons().contains("calls setPrincipal() in the same class, which sets a property of the object"));
+        MethodFinding interest = find(findings, "updateInterest");
+        assertEquals(MethodFinding.Category.SIDE_EFFECTS, interest.category());
+        assertTrue(interest.reasons().get(0).startsWith("calls store() in the same class, which writes field 'interest'"),
+                interest.reasons().toString());
+        assertEquals(MethodFinding.Category.PURE_CALCULATION, find(findings, "half").category(), "calling a pure helper stays pure");
+    }
 }

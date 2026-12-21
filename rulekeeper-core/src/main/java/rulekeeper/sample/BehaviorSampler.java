@@ -31,7 +31,12 @@ public final class BehaviorSampler {
     public List<ExampleTable> sampleAll(List<MethodFinding> findings) {
         List<ExampleTable> tables = new ArrayList<>();
         for (MethodFinding finding : findings) {
-            tables.add(sample(finding));
+            try {
+                tables.add(sample(finding));
+            } catch (RuntimeException | LinkageError e) {
+                // One method must never stop the whole run: report it as not run, with the reason.
+                tables.add(ExampleTable.skipped(finding, "not run: sampling failed (" + e + ")"));
+            }
         }
         return tables;
     }
@@ -87,14 +92,20 @@ public final class BehaviorSampler {
     }
 
     private static String invoke(Method method, Object target, List<Object> inputs) {
+        Object result;
         try {
-            return format(method.invoke(target, inputs.toArray()));
+            result = method.invoke(target, inputs.toArray());
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             String message = cause.getMessage();
             return "throws " + cause.getClass().getSimpleName() + (message == null ? "" : ": " + message);
         } catch (IllegalAccessException e) {
             return "error: " + e.getMessage();
+        }
+        try {
+            return format(result);
+        } catch (RuntimeException e) {
+            return "result cannot be printed: " + e.getClass().getSimpleName();
         }
     }
 
