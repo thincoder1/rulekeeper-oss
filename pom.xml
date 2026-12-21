@@ -13,6 +13,14 @@
     <name>RuleKeeper (working name)</name>
     <description>Finds money rules in Java code, records how they behave, and catches changes to them.</description>
 
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
     <modules>
         <module>rulekeeper-core</module>
         <module>minibank-demo</module>
