@@ -144,14 +144,15 @@ public final class MoneyScanner {
                 && classTree.getKind() == Tree.Kind.CLASS;
 
         Map<String, String> selfEffects = sideEffectingSelfMethods(classTree, fields);
+        Map<String, Set<String>> selfRounding = roundingBySelfMethod(classTree, fields);
 
         for (Tree member : classTree.getMembers()) {
             if (member instanceof ClassTree nested) {
                 scanClass(nested, binaryName + "$" + nested.getSimpleName(), unit, file, positions, findings);
             } else if (member instanceof MethodTree method
                     && !method.getName().contentEquals("<init>") && method.getBody() != null) {
-                MethodFinding finding = analyzeMethod(method, binaryName, fields, canCreate, selfEffects, unit, file,
-                        positions);
+                MethodFinding finding = analyzeMethod(method, binaryName, fields, canCreate, selfEffects, selfRounding,
+                        unit, file, positions);
                 if (finding != null) {
                     findings.add(finding);
                 }
@@ -206,6 +207,39 @@ public final class MoneyScanner {
 
     private static final Pattern SETTER = Pattern.compile("set[A-Z].*");
 
+    /**
+     * Rounding modes each method of this class uses, directly or through other methods of the same class, so that a
+     * rule's rounding can be checked when the rounding happens in a helper.
+     */
+    private static Map<String, Set<String>> roundingBySelfMethod(ClassTree classTree, Map<String, FieldInfo> fields) {
+        Map<String, Set<String>> calls = new HashMap<>();
+        Map<String, Set<String>> modes = new HashMap<>();
+        for (Tree member : classTree.getMembers()) {
+            if (member instanceof MethodTree method && method.getBody() != null
+                    && !method.getName().contentEquals("<init>")) {
+                MethodVisitor visitor = visit(method, fields);
+                String name = method.getName().toString();
+                calls.computeIfAbsent(name, k -> new LinkedHashSet<>()).addAll(visitor.selfCalls);
+                Set<String> own = modes.computeIfAbsent(name, k -> new java.util.TreeSet<>());
+                visitor.signals.stream().filter(s -> s.startsWith("RoundingMode.")).forEach(own::add);
+            }
+        }
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (Map.Entry<String, Set<String>> e : calls.entrySet()) {
+                Set<String> own = modes.get(e.getKey());
+                for (String c : e.getValue()) {
+                    Set<String> theirs = modes.get(c);
+                    if (theirs != null && !c.equals(e.getKey()) && own.addAll(theirs)) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        return modes;
+    }
+
     private static MethodVisitor visit(MethodTree method, Map<String, FieldInfo> fields) {
         MethodVisitor visitor = new MethodVisitor(fields);
         for (VariableTree p : method.getParameters()) {
@@ -217,6 +251,7 @@ public final class MoneyScanner {
 
     private MethodFinding analyzeMethod(MethodTree method, String binaryName, Map<String, FieldInfo> fields,
                                         boolean canCreate, Map<String, String> selfEffects,
+                                        Map<String, Set<String>> selfRounding,
                                         CompilationUnitTree unit, String file, SourcePositions positions) {
         List<MethodFinding.Param> params = new ArrayList<>();
         for (VariableTree p : method.getParameters()) {
@@ -237,6 +272,15 @@ public final class MoneyScanner {
             signals.add("BigDecimal");
         }
         signals.addAll(visitor.signals);
+        if (!signals.isEmpty()) {
+            for (String called : visitor.selfCalls) {
+                for (String mode : selfRounding.getOrDefault(called, Set.of())) {
+                    if (!signals.contains(mode)) {
+                        signals.add(mode + " via " + called + "()");
+                    }
+                }
+            }
+        }
 
         Set<String> warnings = new LinkedHashSet<>();
         boolean moneyName = MONEY_NAME.matcher(method.getName()).matches()

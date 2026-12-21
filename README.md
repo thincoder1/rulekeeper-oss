@@ -123,7 +123,7 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar review \
 - Three answers: **keep**, **bug** (needs a reason) and **don't know**. The person may correct the sentence. A bug claim shows "confirm bug" and "not a bug" to anyone except the person who made it.
 - Answers are written to the rule files; regenerate the checks and commit both. Approved rules and confirmed bugs are final in the screen: changing them means editing the file, which the change history records.
 - Listens on 127.0.0.1 only, uses only the JDK's built-in web server, refuses forms not made by the screen itself and requests addressed to another host, and refuses an answer to a page that changed since it was opened.
-- The reviewer name is self-declared. Until signed evidence (M4), the commit and the pull request review are the stronger record of who decided.
+- The reviewer name is self-declared. The commit and the pull request review are the stronger record of who decided; signed evidence proves the record was not changed afterwards.
 
 ## On every change (GitHub Actions)
 
@@ -174,7 +174,7 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar verify-evide
   --rules minibank-demo/rules --src minibank-demo/src/main/java --checks minibank-demo/src/test/java
 ```
 
-- **For each rule**, the evidence records: its state (approved, unknown, bug claimed, bug confirmed, draft); who decided it, when and why, and the second approver for a bug; whether AI proposed it; SHA-256 fingerprints of the rule file, the source file and the generated check; whether the check is up to date; its test results; and, if given, how many of the mutation gate's changes its checks noticed.
+- **For each rule**, the evidence records: its state (approved, unknown, bug claimed, bug confirmed, draft); who decided it, when and why, and, for a bug, the second person who confirmed it and when; whether AI proposed it; SHA-256 fingerprints of the rule file, the source file and the generated check; whether the check is up to date; its test results; and, if given, how many of the mutation gate's changes its checks noticed.
 - **Every money method without a check** is listed with the reason (not run because of side effects or the clock, no rule, rule still a draft).
 - **The tool's limits** are written into the evidence itself, so the record never claims more than it proves.
 - **The same inputs give byte-identical evidence and signature**, so anyone can rebuild it from the commit and compare.
@@ -221,7 +221,7 @@ rulekeeper-public-key.pem  public key that checks this repository's CI evidence 
 - Side-effect detection is name-based (types ending in Repository, Client, Dao and similar; field writes; console and file I/O). It errs toward *not* running a method.
 - Rules that span several methods or need a database are out of scope until recorded scenarios arrive in a later version.
 - Example tables are drafts. Nothing is approved until a person decides it in the review screen or in the rule file.
-- Reviewer names are self-declared in the review screen; the commit and pull request review identify people. The evidence signature proves the record was not changed after signing and which key signed it, not who typed each name. A confirmed bug records who confirmed it but not when.
+- Reviewer names are self-declared in the review screen; the commit and pull request review identify people. The evidence signature proves the record was not changed after signing and which key signed it, not who typed each name.
 - The evidence trusts the test and mutation reports it is given; rebuild it from the commit to confirm them.
 - Generated checks cannot call private methods; those rules are listed as skipped. Decide the rules of the public methods that use them.
 - A stated rounding mode is checked against the method's own source only, so a method that hands rounding to a helper cannot state it.

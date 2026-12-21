@@ -46,7 +46,7 @@ final class RuleFixtures {
         return new Rule(FEE_ID, "demo/Fees.java:10", status, "", decision, Rule.Proposal.NONE, properties, feeExamples());
     }
 
-    static final Rule.Decision DECIDED = new Rule.Decision("Ana", "2026-12-16", "matches the fee schedule", "");
+    static final Rule.Decision DECIDED = new Rule.Decision("Ana", "2026-12-16", "matches the fee schedule", "", "");
 
     private RuleFixtures() {
     }

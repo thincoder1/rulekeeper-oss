@@ -84,7 +84,7 @@ class CheckGeneratorTest {
 
     @Test
     void draftsAndConfirmedBugsDoNotBecomeChecks() {
-        Rule.Decision confirmed = new Rule.Decision("Ana", "2026-12-16", "cap is wrong", "Ben");
+        Rule.Decision confirmed = new Rule.Decision("Ana", "2026-12-16", "cap is wrong", "Ben", "2026-12-17");
         for (Rule rule : List.of(RuleFixtures.rule(Rule.Status.DRAFT, Rule.Decision.NONE, Rule.Properties.NONE),
                 RuleFixtures.rule(Rule.Status.BUG, confirmed, Rule.Properties.NONE))) {
             CheckGenerator.Generated g = CheckGenerator.generate(rule, "f.yaml", RuleFixtures.feeFinding());

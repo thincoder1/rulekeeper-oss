@@ -20,8 +20,8 @@ Money methods found: **11**. Sampled with recorded examples: **7 of 11**.
 | `minibank.money.FeeCalculator.wireTransferFee(BigDecimal)` | minibank/money/FeeCalculator.java:31 | Pure calculation | BigDecimal, setScale(2), RoundingMode.HALF_UP | 26 examples recorded |
 | `minibank.money.InterestCalculator.dailyInterest(BigDecimal, BigDecimal, LocalDate)` | minibank/money/InterestCalculator.java:25 | Pure calculation | BigDecimal, setScale(CENTS), RoundingMode.HALF_EVEN | 58 examples recorded |
 | `minibank.money.InterestCalculator.effectiveAnnualYield(BigDecimal, int)` | minibank/money/InterestCalculator.java:36 | Pure calculation | BigDecimal, RoundingMode.HALF_EVEN, setScale(4) | 48 examples recorded |
-| `minibank.money.LoanCalculator.monthlyPayment(BigDecimal, BigDecimal, int)` | minibank/money/LoanCalculator.java:22 | Pure calculation | BigDecimal | 60 examples recorded |
-| `minibank.money.LoanCalculator.biweeklyPayment(BigDecimal, BigDecimal, int)` | minibank/money/LoanCalculator.java:26 | Pure calculation | BigDecimal | 60 examples recorded |
+| `minibank.money.LoanCalculator.monthlyPayment(BigDecimal, BigDecimal, int)` | minibank/money/LoanCalculator.java:22 | Pure calculation | BigDecimal, RoundingMode.HALF_UP via payment() | 60 examples recorded |
+| `minibank.money.LoanCalculator.biweeklyPayment(BigDecimal, BigDecimal, int)` | minibank/money/LoanCalculator.java:26 | Pure calculation | BigDecimal, RoundingMode.HALF_UP via payment() | 60 examples recorded |
 | `minibank.money.LoanCalculator.payment(BigDecimal, BigDecimal, int, int)` | minibank/money/LoanCalculator.java:30 | Pure calculation | BigDecimal, RoundingMode.HALF_UP, setScale(2) | 59 examples recorded |
 
 ### `minibank.money.FeeCalculator.overdraftFee` examples (draft, not yet approved)

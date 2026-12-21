@@ -43,6 +43,12 @@ public final class RuleValidator {
                 if (!d.secondApprover().isBlank() && d.secondApprover().trim().equalsIgnoreCase(d.by().trim())) {
                     problems.add("decision.second-approver must be a different person from decision.by");
                 }
+                if (!d.secondApprover().isBlank() && d.secondApprovedAt().isBlank()) {
+                    problems.add("decision.second-approver is filled in but decision.second-approved-at (the date of the confirmation) is not");
+                }
+                if (d.secondApprover().isBlank() && !d.secondApprovedAt().isBlank()) {
+                    problems.add("decision.second-approved-at is filled in but decision.second-approver is not");
+                }
             }
             case DRAFT -> {
             }
@@ -78,8 +84,8 @@ public final class RuleValidator {
         if (!p.rounding().isEmpty()) {
             if (!List.of("UP", "DOWN", "CEILING", "FLOOR", "HALF_UP", "HALF_DOWN", "HALF_EVEN", "UNNECESSARY").contains(p.rounding())) {
                 problems.add("properties.rounding \"" + p.rounding() + "\" is not a java.math.RoundingMode");
-            } else if (finding != null && !finding.moneySignals().contains("RoundingMode." + p.rounding())) {
-                problems.add("properties.rounding is " + p.rounding() + " but the method's source does not use RoundingMode." + p.rounding());
+            } else if (finding != null && !usesRounding(finding, p.rounding())) {
+                problems.add("properties.rounding is " + p.rounding() + " but neither the method's source nor a method of the same class it calls uses RoundingMode." + p.rounding());
             }
         }
         BigDecimal min = decimal(p.minimum(), "minimum", problems);
@@ -172,5 +178,11 @@ public final class RuleValidator {
     }
 
     private RuleValidator() {
+    }
+
+    /** Whether the method's source uses this rounding mode, itself or through a method of the same class it calls. */
+    private static boolean usesRounding(MethodFinding finding, String mode) {
+        String signal = "RoundingMode." + mode;
+        return finding.moneySignals().stream().anyMatch(s -> s.equals(signal) || s.startsWith(signal + " via "));
     }
 }

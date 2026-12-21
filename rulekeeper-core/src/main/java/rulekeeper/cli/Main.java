@@ -39,18 +39,10 @@ import rulekeeper.scan.MethodSource;
 import rulekeeper.scan.MoneyScanner;
 
 /**
- * Command-line entry point.
+ * Command-line entry point. {@link #usage()} lists every command with its options; {@code --help} prints it.
  *
- * <pre>
- * rulekeeper scan   --src &lt;dir&gt; [--out &lt;dir&gt;]
- * rulekeeper sample --src &lt;dir&gt; --classes &lt;dir&gt;[{path separator}&lt;dir&gt;...] --out &lt;dir&gt; [--max-cases 60]
- * rulekeeper diff   --baseline &lt;examples dir&gt; --current &lt;examples dir&gt; [--out &lt;file.md&gt;]
- * rulekeeper rules  --src &lt;dir&gt; --classes &lt;dir&gt; --rules &lt;dir&gt; [--max-cases 60]
- * rulekeeper checks --src &lt;dir&gt; --rules &lt;dir&gt; --out &lt;test source dir&gt;
- * rulekeeper propose --src &lt;dir&gt; --rules &lt;dir&gt; --proposer &lt;name&gt; [--max-examples 40] [proposer options]
- * </pre>
- *
- * Exit codes: 0 success, 1 behavior changed (diff), 2 usage or input error, 3 invalid rules (checks).
+ * <p>Exit codes: 0 success, 1 recorded behavior changed ({@code diff}), 2 usage or input error, 3 invalid rules
+ * ({@code checks}), 4 mutation gate failed ({@code mutation}), 5 evidence not verified ({@code verify-evidence}).
  */
 public final class Main {
 
@@ -461,7 +453,7 @@ public final class Main {
         return options;
     }
 
-    private static String usage() {
+    static String usage() {
         return """
                 RuleKeeper: find money rules in Java code and record how they behave.
 

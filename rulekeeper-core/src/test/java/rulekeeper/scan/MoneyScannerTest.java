@@ -243,4 +243,30 @@ class MoneyScannerTest {
                 interest.reasons().toString());
         assertEquals(MethodFinding.Category.PURE_CALCULATION, find(findings, "half").category(), "calling a pure helper stays pure");
     }
+
+    @Test
+    void followsRoundingIntoSameClassHelpers() throws IOException {
+        Path root = Files.createTempDirectory("rk-scan-rounding");
+        Path file = root.resolve("bank/Fees.java");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, """
+                package bank;
+
+                import java.math.BigDecimal;
+                import java.math.RoundingMode;
+
+                public class Fees {
+                    public BigDecimal wireFee(BigDecimal amount) {
+                        return cents(amount.multiply(new BigDecimal("0.005")));
+                    }
+
+                    private BigDecimal cents(BigDecimal value) {
+                        return value.setScale(2, RoundingMode.HALF_UP);
+                    }
+                }
+                """);
+        MethodFinding wireFee = find(new MoneyScanner().scan(root), "wireFee");
+        assertTrue(wireFee.moneySignals().contains("RoundingMode.HALF_UP via cents()"), wireFee.moneySignals().toString());
+        assertFalse(wireFee.moneySignals().contains("RoundingMode.HALF_UP"), "the method itself does not name the mode");
+    }
 }

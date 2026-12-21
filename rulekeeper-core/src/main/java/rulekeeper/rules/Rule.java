@@ -71,12 +71,13 @@ public record Rule(String id, String source, Status status, String sentence, Dec
     /**
      * Who made the decision. Empty strings mean "not filled in".
      *
-     * @param secondApprover for {@link Status#BUG}: the different person who confirmed the claim (maker-checker);
-     *                       empty while the claim awaits confirmation
+     * @param secondApprover   for {@link Status#BUG}: the different person who confirmed the claim (maker-checker);
+     *                         empty while the claim awaits confirmation
+     * @param secondApprovedAt date the second person confirmed the claim; empty while it awaits confirmation
      */
-    public record Decision(String by, String at, String reason, String secondApprover) {
+    public record Decision(String by, String at, String reason, String secondApprover, String secondApprovedAt) {
 
-        public static final Decision NONE = new Decision("", "", "", "");
+        public static final Decision NONE = new Decision("", "", "", "", "");
     }
 
     /**

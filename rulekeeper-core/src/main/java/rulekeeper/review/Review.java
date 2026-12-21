@@ -73,22 +73,22 @@ public final class Review {
         }
         String newSentence = sentence == null ? rule.sentence() : sentence.strip();
         return switch (answer) {
-            case KEEP -> with(rule, Rule.Status.APPROVED, newSentence, new Rule.Decision(who, today, why, ""));
-            case DONT_KNOW -> with(rule, Rule.Status.UNKNOWN, newSentence, new Rule.Decision(who, today, why, ""));
+            case KEEP -> with(rule, Rule.Status.APPROVED, newSentence, new Rule.Decision(who, today, why, "", ""));
+            case DONT_KNOW -> with(rule, Rule.Status.UNKNOWN, newSentence, new Rule.Decision(who, today, why, "", ""));
             case BUG -> {
                 if (why.isEmpty()) {
                     throw new IllegalArgumentException("Say why the recorded behavior is wrong: a bug claim needs a reason.");
                 }
-                yield with(rule, Rule.Status.BUG, newSentence, new Rule.Decision(who, today, why, ""));
+                yield with(rule, Rule.Status.BUG, newSentence, new Rule.Decision(who, today, why, "", ""));
             }
             case CONFIRM_BUG -> with(rule, Rule.Status.BUG, rule.sentence(), new Rule.Decision(rule.decision().by(),
-                    rule.decision().at(), rule.decision().reason(), who));
+                    rule.decision().at(), rule.decision().reason(), who, today));
             case NOT_A_BUG -> {
                 if (why.isEmpty()) {
                     throw new IllegalArgumentException("Say why this is not a bug.");
                 }
                 yield with(rule, Rule.Status.UNKNOWN, rule.sentence(), new Rule.Decision(who, today,
-                        "Bug claim by " + rule.decision().by() + " (" + rule.decision().reason() + ") not confirmed: " + why, ""));
+                        "Bug claim by " + rule.decision().by() + " (" + rule.decision().reason() + ") not confirmed: " + why, "", ""));
             }
         };
     }
@@ -101,7 +101,8 @@ public final class Review {
             case UNKNOWN -> "not known yet (behavior locked) per " + rule.decision().by();
             case BUG -> rule.awaitingSecondApprover()
                     ? "claimed as a bug by " + rule.decision().by() + ", waiting for a second person (behavior still locked)"
-                    : "a confirmed bug (" + rule.decision().by() + " and " + rule.decision().secondApprover() + ")";
+                    : "a confirmed bug (claimed by " + rule.decision().by() + ", confirmed by " + rule.decision().secondApprover()
+                            + " on " + rule.decision().secondApprovedAt() + ")";
         };
     }
 

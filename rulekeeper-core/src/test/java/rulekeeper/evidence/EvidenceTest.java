@@ -64,7 +64,7 @@ class EvidenceTest {
         Map<String, String> inputs = new LinkedHashMap<>();
         inputs.put("amount", "1000.00");
         Rule rule = new Rule(ID, "demo/Fees.java:8", Rule.Status.APPROVED, "The wire fee is 1%.",
-                new Rule.Decision("Ana", "2026-12-19", "matches the schedule", ""),
+                new Rule.Decision("Ana", "2026-12-19", "matches the schedule", "", ""),
                 new Rule.Proposal("model via test", "2026-12-18", List.of(), List.of()), Rule.Properties.NONE,
                 List.of(new Rule.Example(inputs, "10.00")));
         RuleFile.write(rules.resolve(RuleFile.fileName(ID)), rule);
