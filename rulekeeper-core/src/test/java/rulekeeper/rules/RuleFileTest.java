@@ -13,7 +13,7 @@ class RuleFileTest {
     @Test
     void writesAndReadsBackTheSameRule() {
         Rule rule = new Rule(RuleFixtures.FEE_ID, "demo/Fees.java:10", Rule.Status.BUG, "Fee is \"1%\"\nwith a cap",
-                new Rule.Decision("Ana", "2026-12-16", "cap is wrong: should be 40.00", "Ben"),
+                new Rule.Decision("Ana", "2026-12-16", "cap is wrong: should be 40.00", "Ben", "2026-12-17"),
                 new Rule.Proposal("claude-opus-5-5 via Claude API", "2026-12-16",
                         List.of("demo/Fees.java:12: return fee.max(MIN);"), List.of("maximum \"40.00\": result is 50.00")),
                 new Rule.Properties("HALF_UP", 2, "5.00", "50.00", true, "amount"),

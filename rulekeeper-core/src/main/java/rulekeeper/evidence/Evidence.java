@@ -98,6 +98,7 @@ public final class Evidence {
             decision.put("at", r.decision().at());
             decision.put("reason", r.decision().reason());
             decision.put("secondApprover", r.decision().secondApprover());
+            decision.put("secondApprovedAt", r.decision().secondApprovedAt());
             rule.put("decision", decision);
             rule.put("proposedBy", r.proposal().isEmpty() ? null : r.proposal().by() + " on " + r.proposal().at());
             rule.put("examples", (long) r.examples().size());
@@ -232,7 +233,8 @@ public final class Evidence {
             Map<String, Object> d = (Map<String, Object>) r.get("decision");
             Map<String, Object> c = (Map<String, Object>) r.get("check");
             String who = blank(d.get("by"), "-") + (blank(d.get("at"), "").isEmpty() ? "" : " (" + d.get("at") + ")")
-                    + (blank(d.get("secondApprover"), "").isEmpty() ? "" : "; confirmed by " + d.get("secondApprover"));
+                    + (blank(d.get("secondApprover"), "").isEmpty() ? "" : "; confirmed by " + d.get("secondApprover")
+                    + (blank(d.get("secondApprovedAt"), "").isEmpty() ? "" : " (" + d.get("secondApprovedAt") + ")"));
             String check = c.containsKey("none") ? "none: " + c.get("none")
                     : (Boolean.TRUE.equals(c.get("upToDate")) ? "up to date" : "OUT OF DATE or missing");
             Map<String, Object> t = c.containsKey("none") ? null : (Map<String, Object>) c.get("testResults");

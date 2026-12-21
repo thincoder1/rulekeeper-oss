@@ -69,6 +69,7 @@ public final class RuleFile {
         y.append("  at: ").append(quote(d.at())).append("   # date, for example 2026-12-16\n");
         y.append("  reason: ").append(quote(d.reason())).append('\n');
         y.append("  second-approver: ").append(quote(d.secondApprover())).append("   # for bug: a different person who confirms the claim\n");
+        y.append("  second-approved-at: ").append(quote(d.secondApprovedAt())).append("   # date of that confirmation\n");
         Rule.Proposal pr = rule.proposal();
         y.append("proposal:   # filled in by the AI rule proposer: a guess with sources, never a decision\n");
         y.append("  by: ").append(quote(pr.by())).append('\n');
@@ -170,7 +171,7 @@ public final class RuleFile {
                     throw error("unexpected indented line");
                 }
                 switch (section) {
-                    case "decision" -> keyValue(trimmed, decision, List.of("by", "at", "reason", "second-approver"));
+                    case "decision" -> keyValue(trimmed, decision, List.of("by", "at", "reason", "second-approver", "second-approved-at"));
                     case "proposal" -> {
                         int colon = trimmed.indexOf(':');
                         String key = colon < 0 ? "" : trimmed.substring(0, colon).trim();
@@ -218,7 +219,8 @@ public final class RuleFile {
                 throw new FormatException(name + ": " + e.getMessage());
             }
             Rule.Decision d = new Rule.Decision(decision.getOrDefault("by", ""), decision.getOrDefault("at", ""),
-                    decision.getOrDefault("reason", ""), decision.getOrDefault("second-approver", ""));
+                    decision.getOrDefault("reason", ""), decision.getOrDefault("second-approver", ""),
+                    decision.getOrDefault("second-approved-at", ""));
             Integer scale = null;
             String scaleText = properties.getOrDefault("scale", "");
             if (!scaleText.isEmpty()) {

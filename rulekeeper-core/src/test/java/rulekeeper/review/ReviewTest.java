@@ -114,6 +114,8 @@ class ReviewTest {
 
         Rule confirmed = Review.decide(claimed, Answer.CONFIRM_BUG, "Ben", "2026-12-20", "", null);
         assertEquals("Ben", confirmed.decision().secondApprover());
+        assertEquals("2026-12-20", confirmed.decision().secondApprovedAt(), "the confirmation date is recorded");
+        assertEquals("2026-12-19", confirmed.decision().at(), "the claim keeps its own date");
         assertEquals("Ana", confirmed.decision().by());
         assertFalse(confirmed.locksBehavior(), "only a confirmed bug unlocks behavior");
 

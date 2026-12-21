@@ -8,6 +8,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import rulekeeper.scan.MethodFinding;
+
 class RuleValidatorTest {
 
     @Test
@@ -32,13 +34,18 @@ class RuleValidatorTest {
         assertTrue(claimed.locksBehavior());
 
         Rule same = RuleFixtures.rule(Rule.Status.BUG,
-                new Rule.Decision("Ana", "2026-12-16", "wrong cap", " ana "), Rule.Properties.NONE);
+                new Rule.Decision("Ana", "2026-12-16", "wrong cap", " ana ", "2026-12-17"), Rule.Properties.NONE);
         assertTrue(only(RuleValidator.validate(same, RuleFixtures.feeFinding())).contains("different person"));
 
         Rule ok = RuleFixtures.rule(Rule.Status.BUG,
-                new Rule.Decision("Ana", "2026-12-16", "wrong cap", "Ben"), Rule.Properties.NONE);
+                new Rule.Decision("Ana", "2026-12-16", "wrong cap", "Ben", "2026-12-17"), Rule.Properties.NONE);
         assertEquals(List.of(), RuleValidator.validate(ok, RuleFixtures.feeFinding()));
         assertFalse(ok.locksBehavior(), "only a confirmed bug unlocks the recorded behavior");
+
+        Rule undated = RuleFixtures.rule(Rule.Status.BUG,
+                new Rule.Decision("Ana", "2026-12-16", "wrong cap", "Ben", ""), Rule.Properties.NONE);
+        assertTrue(only(RuleValidator.validate(undated, RuleFixtures.feeFinding())).contains("second-approved-at"),
+                "auditors need to know when a bug was confirmed");
     }
 
     @Test
@@ -55,7 +62,7 @@ class RuleValidatorTest {
     void rejectsARoundingModeTheSourceDoesNotUse() {
         Rule rule = RuleFixtures.rule(Rule.Status.APPROVED, RuleFixtures.DECIDED,
                 new Rule.Properties("HALF_EVEN", null, "", "", false, ""));
-        assertTrue(only(RuleValidator.validate(rule, RuleFixtures.feeFinding())).contains("does not use RoundingMode.HALF_EVEN"));
+        assertTrue(only(RuleValidator.validate(rule, RuleFixtures.feeFinding())).contains("uses RoundingMode.HALF_EVEN"));
     }
 
     @Test
@@ -85,5 +92,22 @@ class RuleValidatorTest {
     private static String only(List<String> problems) {
         assertEquals(1, problems.size(), problems.toString());
         return problems.get(0);
+    }
+
+    @Test
+    void acceptsRoundingDoneInASameClassHelper() {
+        MethodFinding base = RuleFixtures.feeFinding();
+        List<String> signals = base.moneySignals().stream().filter(x -> !x.startsWith("RoundingMode.")).collect(java.util.stream.Collectors.toList());
+        signals.add("RoundingMode.HALF_UP via cents()");
+        MethodFinding viaHelper = new MethodFinding(base.sourceFile(), base.line(), base.binaryClassName(), base.methodName(),
+                base.params(), base.returnType(), base.isStatic(), base.isPrivate(), base.classHasNoArgConstructor(),
+                base.category(), List.copyOf(signals), base.reasons(), base.warnings(), base.decimalLiterals());
+        Rule halfUp = RuleFixtures.rule(Rule.Status.UNKNOWN, RuleFixtures.DECIDED,
+                new Rule.Properties("HALF_UP", null, "", "", false, ""));
+        assertTrue(RuleValidator.validate(halfUp, viaHelper).stream().noneMatch(x -> x.contains("rounding")),
+                RuleValidator.validate(halfUp, viaHelper).toString());
+        Rule halfEven = RuleFixtures.rule(Rule.Status.UNKNOWN, RuleFixtures.DECIDED,
+                new Rule.Properties("HALF_EVEN", null, "", "", false, ""));
+        assertTrue(RuleValidator.validate(halfEven, viaHelper).stream().anyMatch(x -> x.contains("RoundingMode.HALF_EVEN")));
     }
 }

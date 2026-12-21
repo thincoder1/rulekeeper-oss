@@ -31,7 +31,7 @@ class MutationReportTest {
     }
 
     private static Rule rule(String id, Rule.Status status) {
-        return new Rule(id, "demo/Fees.java:10", status, "", new Rule.Decision("a person", "2026-12-19", "", ""),
+        return new Rule(id, "demo/Fees.java:10", status, "", new Rule.Decision("a person", "2026-12-19", "", "", ""),
                 Rule.Proposal.NONE, Rule.Properties.NONE, List.of());
     }
 
