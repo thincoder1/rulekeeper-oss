@@ -336,7 +336,7 @@ public final class Evidence {
 
     private static String version() {
         String v = Evidence.class.getPackage().getImplementationVersion();
-        return v == null ? "0.1.0-SNAPSHOT" : v;
+        return v == null ? "0.1.0" : v;
     }
 
     private static String blank(Object o, String otherwise) {

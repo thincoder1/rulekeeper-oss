@@ -214,10 +214,10 @@ The real-bug check reads source only and needs no Fineract build. The other numb
 
 ```bash
 # scan one module
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar scan \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar scan \
   --src ~/rulekeeper-bench/fineract/fineract-loan/src/main/java --out out/fineract-loan
 # Joda-Money: build with mvn compile, then
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar sample \
   --src joda-money/src/main/java --classes joda-money/target/classes --out out/joda
 ```
 

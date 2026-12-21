@@ -98,13 +98,13 @@ docs/                           sample outputs; docs/benchmark (real-code benchm
 
 ```bash
 mvn verify
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar sample \
   --src minibank-demo/src/main/java --classes minibank-demo/target/classes --out target/rulekeeper-out
 ./scripts/check-planted-bugs.sh
 ./scripts/check-generated-checks.sh
 ./scripts/check-mutation-gate.sh   # optional git ref: only methods changed since it
 # after changing rules: regenerate checks
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar checks \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar checks \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
 ```
 

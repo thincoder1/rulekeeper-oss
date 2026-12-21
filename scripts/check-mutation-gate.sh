@@ -15,7 +15,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/minibank-demo/src/main/java"
 RULES="$ROOT/minibank-demo/rules"
 OUT="$ROOT/target/mutation-gate"
-RK=(java -jar "$ROOT/rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar")
+RK=(java -jar "$ROOT/rulekeeper-core/target/rulekeeper-core-0.1.0.jar")
 mkdir -p "$OUT"
 
 diff_args=()
