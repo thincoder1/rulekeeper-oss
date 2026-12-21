@@ -112,4 +112,58 @@ class BehaviorSamplerTest {
         ReportWriter.write(second, findings, sample(project));
         assertFalse(BehaviorDiff.compare(first.resolve("examples"), second.resolve("examples")).hasChanges());
     }
+
+    private static final String SERIALIZATION_ONLY = """
+            package fixture;
+
+            import java.math.BigDecimal;
+
+            public class Wire {
+                private final String currency;
+
+                private Wire() {
+                    this.currency = null;
+                }
+
+                public Wire(String currency) {
+                    this.currency = currency;
+                }
+
+                public BigDecimal fee(BigDecimal amount) {
+                    return amount.multiply(new BigDecimal("0.005"));
+                }
+            }
+            """;
+
+    @Test
+    void doesNotRunOnObjectsMadeThroughAPrivateConstructor() throws Exception {
+        ExampleTable fee = table(sample(build(SERIALIZATION_ONLY)), "fee");
+        assertFalse(fee.sampled());
+        assertEquals("not run: needs an object that cannot be created without arguments", fee.skipReason());
+    }
+
+    private static final String UNPRINTABLE = """
+            package fixture;
+
+            import java.math.BigDecimal;
+
+            public class Wire {
+                public static Object fee(BigDecimal amount) {
+                    return new Object() {
+                        @Override
+                        public String toString() {
+                            throw new IllegalStateException("broken toString");
+                        }
+                    };
+                }
+            }
+            """;
+
+    @Test
+    void recordsAResultThatCannotBePrintedInsteadOfFailing() throws Exception {
+        List<ExampleTable> tables = sample(build(UNPRINTABLE));
+        ExampleTable fee = table(tables, "fee");
+        assertTrue(fee.sampled(), String.valueOf(fee.skipReason()));
+        assertTrue(fee.rows().stream().allMatch(r -> r.get(1).equals("result cannot be printed: IllegalStateException")));
+    }
 }

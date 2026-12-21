@@ -54,7 +54,10 @@ public final class MoneyScanner {
     private static final List<String> SIDE_EFFECT_TYPE_SUFFIXES = List.of(
             "Repository", "Repo", "Dao", "DAO", "Client", "Template", "Gateway", "Publisher", "Sender",
             "Producer", "EntityManager", "Session", "Connection", "Writer", "OutputStream", "Socket",
-            "Channel", "Queue", "Cache");
+            "Channel", "Queue", "Cache",
+            // Services and handlers are other components: what they do (often storage reads) is not visible here,
+            // so a call to one is never treated as pure.
+            "Service", "Handler");
 
     private static final Set<String> NONDETERMINISTIC_CALLS = Set.of(
             "LocalDate.now", "LocalDateTime.now", "LocalTime.now", "Instant.now", "ZonedDateTime.now",
@@ -119,21 +122,36 @@ public final class MoneyScanner {
                 fields.put(field.getName().toString(), new FieldInfo(typeOf(field), immutable, literal));
             } else if (member instanceof MethodTree method && method.getName().contentEquals("<init>")) {
                 hasExplicitConstructor = true;
-                if (method.getParameters().isEmpty()) {
+                // A private no-argument constructor is usually there for serialization or a framework:
+                // an object made through it is half-initialized, so it does not count.
+                if (method.getParameters().isEmpty() && !method.getModifiers().getFlags().contains(Modifier.PRIVATE)) {
                     hasNoArgConstructor = true;
                 }
+            }
+        }
+        // Lombok writes constructors at compile time; the parser only sees the annotation.
+        for (var annotation : classTree.getModifiers().getAnnotations()) {
+            String name = MethodFinding.simpleTypeName(annotation.getAnnotationType().toString());
+            if (name.equals("RequiredArgsConstructor") || name.equals("AllArgsConstructor")) {
+                hasExplicitConstructor = true;
+            } else if (name.equals("NoArgsConstructor") && !annotation.toString().contains("PRIVATE")) {
+                hasExplicitConstructor = true;
+                hasNoArgConstructor = true;
             }
         }
         boolean canCreate = !isRecord && !isEnum && (!hasExplicitConstructor || hasNoArgConstructor)
                 && !classTree.getModifiers().getFlags().contains(Modifier.ABSTRACT)
                 && classTree.getKind() == Tree.Kind.CLASS;
 
+        Map<String, String> selfEffects = sideEffectingSelfMethods(classTree, fields);
+
         for (Tree member : classTree.getMembers()) {
             if (member instanceof ClassTree nested) {
                 scanClass(nested, binaryName + "$" + nested.getSimpleName(), unit, file, positions, findings);
             } else if (member instanceof MethodTree method
                     && !method.getName().contentEquals("<init>") && method.getBody() != null) {
-                MethodFinding finding = analyzeMethod(method, binaryName, fields, canCreate, unit, file, positions);
+                MethodFinding finding = analyzeMethod(method, binaryName, fields, canCreate, selfEffects, unit, file,
+                        positions);
                 if (finding != null) {
                     findings.add(finding);
                 }
@@ -141,17 +159,78 @@ public final class MoneyScanner {
         }
     }
 
-    private MethodFinding analyzeMethod(MethodTree method, String binaryName, Map<String, FieldInfo> fields,
-                                        boolean canCreate, CompilationUnitTree unit, String file,
-                                        SourcePositions positions) {
+    /**
+     * Names of methods in this class that change state or touch external systems, directly or through other methods
+     * of the same class, with the reason. A call to a setter the source does not declare (for example one Lombok
+     * writes) also counts. Overloads share a name and are judged together, which errs on the safe side.
+     */
+    private static Map<String, String> sideEffectingSelfMethods(ClassTree classTree, Map<String, FieldInfo> fields) {
+        Map<String, Set<String>> calls = new HashMap<>();
+        Map<String, String> effects = new HashMap<>();
+        for (Tree member : classTree.getMembers()) {
+            if (member instanceof MethodTree method && method.getBody() != null
+                    && !method.getName().contentEquals("<init>")) {
+                MethodVisitor visitor = visit(method, fields);
+                String name = method.getName().toString();
+                calls.computeIfAbsent(name, k -> new LinkedHashSet<>()).addAll(visitor.selfCalls);
+                if (!visitor.sideEffects.isEmpty()) {
+                    effects.putIfAbsent(name, visitor.sideEffects.iterator().next());
+                }
+            }
+        }
+        for (Set<String> called : calls.values()) {
+            for (String c : called) {
+                if (!calls.containsKey(c) && SETTER.matcher(c).matches()) {
+                    effects.putIfAbsent(c, "sets a property of the object");
+                }
+            }
+        }
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (Map.Entry<String, Set<String>> e : calls.entrySet()) {
+                if (effects.containsKey(e.getKey())) {
+                    continue;
+                }
+                for (String c : e.getValue()) {
+                    if (effects.containsKey(c)) {
+                        effects.put(e.getKey(), "calls " + c + "()");
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return effects;
+    }
+
+    private static final Pattern SETTER = Pattern.compile("set[A-Z].*");
+
+    private static MethodVisitor visit(MethodTree method, Map<String, FieldInfo> fields) {
         MethodVisitor visitor = new MethodVisitor(fields);
+        for (VariableTree p : method.getParameters()) {
+            visitor.locals.put(p.getName().toString(), typeOf(p));
+        }
+        visitor.scan(method.getBody(), null);
+        return visitor;
+    }
+
+    private MethodFinding analyzeMethod(MethodTree method, String binaryName, Map<String, FieldInfo> fields,
+                                        boolean canCreate, Map<String, String> selfEffects,
+                                        CompilationUnitTree unit, String file, SourcePositions positions) {
         List<MethodFinding.Param> params = new ArrayList<>();
         for (VariableTree p : method.getParameters()) {
             params.add(new MethodFinding.Param(typeOf(p), p.getName().toString()));
-            visitor.locals.put(p.getName().toString(), typeOf(p));
         }
         String returnType = method.getReturnType() == null ? "void" : method.getReturnType().toString();
-        visitor.scan(method.getBody(), null);
+        MethodVisitor visitor = visit(method, fields);
+        for (String called : visitor.selfCalls) {
+            String effect = selfEffects.get(called);
+            if (effect != null) {
+                visitor.sideEffects.add("calls " + called + "() in the same class, which "
+                        + (effect.startsWith("calls ") ? "in turn " : "") + effect);
+            }
+        }
 
         Set<String> signals = new LinkedHashSet<>();
         if (mentionsBigDecimal(returnType) || params.stream().anyMatch(p -> mentionsBigDecimal(p.type()))) {
@@ -166,6 +245,11 @@ public final class MoneyScanner {
         if (moneyName && usesBinaryFloat) {
             signals.add("money name with double/float");
             warnings.add("Money held in double or float: binary floating point cannot represent cents exactly. Use BigDecimal.");
+        }
+        if (!visitor.floatMoney.isEmpty()) {
+            signals.add("money converted to double/float");
+            warnings.add("Money calculated in double or float (" + String.join("; ", visitor.floatMoney)
+                    + "): binary floating point cannot represent cents exactly. Use BigDecimal.");
         }
         if (signals.isEmpty()) {
             return null;
@@ -193,6 +277,10 @@ public final class MoneyScanner {
 
     private static boolean mentionsBigDecimal(String type) {
         return type.contains("BigDecimal");
+    }
+
+    private static boolean mentionsBigDecimalType(String type) {
+        return type != null && MethodFinding.simpleTypeName(type).equals("BigDecimal");
     }
 
     private static boolean isBinaryFloat(String type) {
@@ -252,6 +340,10 @@ public final class MoneyScanner {
         private final Set<String> sideEffects = new LinkedHashSet<>();
         private final Set<String> nondeterminism = new LinkedHashSet<>();
         private final Set<String> literals = new LinkedHashSet<>();
+        /** Methods of the same class this method calls (unqualified or through {@code this}). */
+        private final Set<String> selfCalls = new LinkedHashSet<>();
+        /** Money turned into binary floating point inside the method body. */
+        private final Set<String> floatMoney = new LinkedHashSet<>();
         private final Set<String> reportedFieldReads = new HashSet<>();
 
         MethodVisitor(Map<String, FieldInfo> fields) {
@@ -263,6 +355,9 @@ public final class MoneyScanner {
             locals.put(node.getName().toString(), typeOf(node));
             if (typeOf(node).contains("BigDecimal")) {
                 signals.add("BigDecimal");
+            }
+            if (isBinaryFloat(typeOf(node)) && MONEY_NAME.matcher(node.getName()).matches()) {
+                floatMoney.add("local variable '" + node.getName() + "' is " + MethodFinding.simpleTypeName(typeOf(node)));
             }
             return super.visitVariable(node, unused);
         }
@@ -294,11 +389,21 @@ public final class MoneyScanner {
 
         @Override
         public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+            if (node.getMethodSelect() instanceof IdentifierTree id) {
+                selfCalls.add(id.getName().toString());
+            } else if (node.getMethodSelect() instanceof MemberSelectTree self
+                    && self.getExpression().toString().equals("this")) {
+                selfCalls.add(self.getIdentifier().toString());
+            }
             if (node.getMethodSelect() instanceof MemberSelectTree select) {
                 String receiver = select.getExpression().toString();
                 String name = select.getIdentifier().toString();
                 if (NONDETERMINISTIC_CALLS.contains(simpleReceiver(receiver) + "." + name)) {
                     nondeterminism.add("reads the clock or randomness (" + simpleReceiver(receiver) + "." + name + "())");
+                }
+                if ((name.equals("doubleValue") || name.equals("floatValue"))
+                        && mentionsBigDecimalType(resolveType(select.getExpression()))) {
+                    floatMoney.add("BigDecimal '" + receiver + "' converted with " + name + "()");
                 }
                 if (name.equals("setScale") && !node.getArguments().isEmpty()) {
                     signals.add("setScale(" + node.getArguments().get(0) + ")");
