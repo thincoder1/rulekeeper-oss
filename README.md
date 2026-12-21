@@ -4,7 +4,7 @@ RuleKeeper finds the money rules hidden in Java code (rounding, interest, fees, 
 
 It is being built for regulated Java teams (banks, insurers, fintechs) whose code is now partly written by AI, and who must show auditors that changes still follow the business rules. The verdict never comes from AI: examples are produced by running the code, and comparisons are computed.
 
-> **Status: milestone M4 in progress.** The scanner, behavior sampler, before/after comparison, rule files, JUnit check generator, AI rule proposer, mutation gate, review screen with maker-checker, GitHub Actions workflow and signed evidence work. Read [the write-up](docs/write-up.md) for what it does and what it found on real code (see Roadmap).
+> **Status: early, milestone M4 done.** The scanner, behavior sampler, before/after comparison, rule files, JUnit check generator, AI rule proposer, mutation gate, review screen with maker-checker, GitHub Actions workflow and signed evidence work. Read [the write-up](docs/write-up.md) for what it does and what it found on real code (see Roadmap).
 
 ## What it does today
 
@@ -135,7 +135,7 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar review \
 4. Runs the mutation gate: on a pull request, only for rule-covered methods the pull request changes. Its report goes in the run summary and the run's artifacts.
 5. Writes the evidence for auditors into the run summary and the run's artifacts, signed if the repository has a `RULEKEEPER_SIGNING_KEY` secret (see below).
 
-To use it in another Java project, copy the workflow and point `--src`, `--rules` and `--out` at that project's folders (a packaged action comes with the open-source release in M4).
+To use it in another Java project, copy the workflow and point `--src`, `--rules` and `--out` at that project's folders (a packaged GitHub Action is planned).
 
 ## Can the checks fail? (mutation gate)
 
@@ -231,12 +231,12 @@ rulekeeper-public-key.pem  public key that checks this repository's CI evidence 
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| M0 | Validate the problem | Done through desk research; user interviews deferred to M4/M5 |
+| M0 | Validate the problem | Done through desk research; user interviews come with M5 pilots |
 | M1 | Demo app, scanner, behavior sampler, before/after diff | **Done** |
 | M2 | YAML rule format, JUnit check generator, AI rule proposer, PIT mutation gate | **Done** |
 | M3 | Review screen (keep / bug / don't know), maker-checker approvals, GitHub Actions step | **Done** |
-| M4 | Signed evidence report, open-source release, benchmark, public write-up | In progress: signed evidence built, Apache 2.0 license, [benchmark on real code](docs/benchmark/README.md) and [write-up](docs/write-up.md) done |
-| M5 | Pilots with 2 to 3 teams | |
+| M4 | Signed evidence report, open-source release, benchmark, public write-up | **Done**: signed evidence, Apache 2.0 license, [benchmark on real code](docs/benchmark/README.md), [write-up](docs/write-up.md) |
+| M5 | Pilots with 2 to 3 teams | Planned: [get in touch](https://github.com/thincoder1/rulekeeper-oss/discussions) if your team wants to try it |
 
 ## License
 
