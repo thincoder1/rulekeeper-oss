@@ -43,7 +43,7 @@ final class ObjectState {
                 out.append(',');
             }
             out.append(']');
-        } else if (value instanceof Map<?, ?> map) {
+        } else if (value instanceof Map<?, ?> map && isJdk(type)) {
             out.append('{');
             map.forEach((k, v) -> {
                 describe(k, out, seen, depth + 1);
@@ -52,7 +52,7 @@ final class ObjectState {
                 out.append(',');
             });
             out.append('}');
-        } else if (value instanceof Collection<?> items) {
+        } else if (value instanceof Collection<?> items && isJdk(type)) {
             out.append('(');
             items.forEach(item -> {
                 describe(item, out, seen, depth + 1);

@@ -9,7 +9,7 @@ The public write-up (`docs/write-up.md`) explains the problem, the approach and 
 ## Non-negotiable design principles
 
 1. **AI never decides a verdict.** AI may only *propose* rules (M2). Examples come from running the code; checks are plain JUnit; comparisons are computed. Anyone must be able to re-run the proof.
-2. **Never run code that isn't pure.** Only methods classified `PURE_CALCULATION` are executed. Side effects (repositories, clients, I/O, field writes) and nondeterminism (clock, randomness) are reported, never run.
+2. **Never run code that isn't pure.** Only methods classified `PURE_CALCULATION` are executed, and only if `CallTracer` finds nothing unsafe in any project class they reach. Side effects (repositories, clients, I/O, field writes) and nondeterminism (clock, randomness) are reported, never run.
 3. **Honest coverage.** Every method not sampled is listed with a reason. Never claim full verification.
 4. **No third-party runtime dependencies in `rulekeeper-core`.** The scanner uses the JDK's own parser (`jdk.compiler`, `com.sun.source.*`). Test dependencies (JUnit) are fine. This matters for bank security reviews.
 5. **Self-hosted only.** No code leaves the customer's network except to the AI endpoint the customer chooses (their own key or on-premises model).
@@ -43,13 +43,19 @@ generators for the customer's value types, a declared context (e.g. rounding mod
 The benchmark also fixed 5 RuleKeeper problems, including one breach of "only run pure code" (a method changing state
 through a Lombok setter was run); see the write-up. Clones live outside the repo in `~/rulekeeper-bench`.
 
-Declared value types (23 Dec 2026, branch `value-types`): `--types rulekeeper-types.yaml` says how a project's `Money` is
+Declared value types (23 Dec 2026, PR #3): `--types rulekeeper-types.yaml` says how a project's `Money` is
 built; `CallTracer` follows every method to be run through all project classes (EFFECT: never run; UNSEEN / START_UP: a
 named person may vouch). Joda-Money 0 -> 72 of 79 (66 types, 6 from no longer reading `BigDecimal.add` as a collection
 change); planted bugs in Joda-Money: 4 of 6 on the first run, 5 of 6 after one generator change. Fineract's `Money` is
 refused (tenant rounding through a ThreadLocal), so real bugs by running stay 0 of 6: the declared context is next.
 Found in v0.1.0: 7 Fineract tables recorded memory addresses, and 17 of 89 methods run reached shared state through
-another class. Without `--types` the old own-class check still applies.
+another class.
+
+Every method followed (23 Dec 2026, branch `trace-every-method`): the `CallTracer` check now runs with or without
+`--types`; enum constants are read only after the enum's own code is judged; `--follow-src` works on its own and the
+report asks for it when source is missing. Without a types file Fineract core runs 30 methods, loan 41 (9 without
+`--follow-src`), progressive-loan 0. Generated checks do not repeat the check. Version is now 0.2.0-SNAPSHOT, and
+evidence takes the version from the jar.
 
 ## Layout
 
@@ -113,13 +119,13 @@ docs/                           sample outputs; docs/benchmark (real-code benchm
 
 ```bash
 mvn verify
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar sample \
   --src minibank-demo/src/main/java --classes minibank-demo/target/classes --out target/rulekeeper-out
 ./scripts/check-planted-bugs.sh
 ./scripts/check-generated-checks.sh
 ./scripts/check-mutation-gate.sh   # optional git ref: only methods changed since it
 # after changing rules: regenerate checks
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar checks \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar checks \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
 ```
 

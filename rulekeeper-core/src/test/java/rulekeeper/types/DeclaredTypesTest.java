@@ -99,7 +99,7 @@ class DeclaredTypesTest {
     }
 
     @Test
-    void withATypesFileMethodsWithPlainInputsAreFollowedToo() throws Exception {
+    void methodsWithPlainInputsAreFollowedWithoutATypesFile() throws Exception {
         Project project = new Project(dir).add("""
                 package shop;
 
@@ -118,8 +118,80 @@ class DeclaredTypesTest {
                     static BigDecimal round(BigDecimal a) { calls++; return a.setScale(2, java.math.RoundingMode.HALF_UP); }
                 }
                 """).compile();
-        ExampleTable fee = table(project.sample("types:\n"), "fee");
+        ExampleTable fee = table(project.sampleWithoutTypes(), "fee");
         assertTrue(fee.skipReason().contains("Settings.round() changes the shared field Settings.calls"), fee.skipReason());
+    }
+
+    @Test
+    void anEnumParameterIsCheckedBeforeItsConstantsAreRead() throws Exception {
+        String uses = """
+                package shop;
+
+                import java.math.BigDecimal;
+
+                public class Plain {
+                    public BigDecimal fee(BigDecimal amount, Kind kind) { return kind == null ? amount : amount.negate(); }
+                }
+                """;
+        String kind = """
+                package shop;
+
+                public enum Kind {
+                    CARD, CASH;
+                    %s
+                }
+                """;
+        String touched = "rulekeeper.test.touched";
+        System.clearProperty(touched);
+        ExampleTable startUp = table(new Project(dir.resolve("a")).add(uses,
+                kind.formatted("static { System.setProperty(\"" + touched + "\", \"yes\"); }")).compile().sampleWithoutTypes(), "fee");
+        assertTrue(startUp.skipReason().contains("shop.Kind runs code when it is first used"), startUp.skipReason());
+        assertNull(System.getProperty(touched), "the enum's start-up code did not run");
+
+        ExampleTable printed = table(new Project(dir.resolve("b")).add(uses,
+                kind.formatted("@Override public String toString() { System.out.println(1); return name(); }")).compile().sampleWithoutTypes(), "fee");
+        assertTrue(printed.skipReason().contains("Kind.toString()"), printed.skipReason());
+
+        ExampleTable plain = table(new Project(dir.resolve("c")).add(uses, kind.formatted("")).compile().sampleWithoutTypes(), "fee");
+        assertTrue(plain.sampled(), plain.skipReason());
+    }
+
+    @Test
+    void anEnumInsideADeclaredTypeIsCheckedBeforeItsValuesAreRead() throws Exception {
+        String touched = "rulekeeper.test.unit";
+        System.clearProperty(touched);
+        Project project = new Project(dir).add("""
+                package shop;
+                public enum Unit { KG; static { System.setProperty("rulekeeper.test.unit", "yes"); } }
+                """, """
+                package shop;
+                public class Weight {
+                    public Weight(int n, Unit unit) { }
+                    @Override public String toString() { return "w"; }
+                }
+                """).compile();
+        String refusal = refusal(project, "shop.Weight", "new Weight(int n, Unit unit)", "    values: {unit: [\"KG\"]}\n");
+        assertTrue(refusal.contains("shop.Unit runs code when it is first used"), refusal);
+        assertNull(System.getProperty(touched), "the enum's start-up code did not run");
+    }
+
+    @Test
+    void printingAResultIsFollowedEvenInsideAList() throws Exception {
+        ExampleTable all = table(new Project(dir).add("""
+                package shop;
+
+                import java.math.BigDecimal;
+                import java.util.List;
+
+                public class Loans {
+                    public static class Loan {
+                        static int printed;
+                        @Override public String toString() { return "loan " + ++printed; }
+                    }
+                    public List<Loan> all(BigDecimal amount) { return List.of(new Loan()); }
+                }
+                """).compile().sampleWithoutTypes(), "all");
+        assertTrue(all.skipReason().contains("Loan.toString() changes the shared field Loan.printed"), all.skipReason());
     }
 
     @Test
@@ -132,7 +204,7 @@ class DeclaredTypesTest {
                 }
                 """).compile();
         ExampleTable refused = table(project.sample(Project.TYPES), "cardFee");
-        assertTrue(refused.skipReason().endsWith("calls Vat.net() in the library class lib.Vat (a person can vouch for this in the types file)"),
+        assertTrue(refused.skipReason().endsWith("calls Vat.net() in the library class lib.Vat (if this is your own code, add its source folder with --follow-src; otherwise a person can vouch for it in a types file)"),
                 refused.skipReason());
         ExampleTable vouched = table(project.sample(Project.TYPES + VOUCH.formatted("lib.Vat")), "cardFee");
         assertTrue(vouched.sampled(), vouched.skipReason());

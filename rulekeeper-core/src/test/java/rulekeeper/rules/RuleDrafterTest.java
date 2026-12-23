@@ -54,6 +54,6 @@ class RuleDrafterTest {
     void reportsRulesWhoseMethodWasNotFound() throws Exception {
         RuleDrafter.draft(rules, List.of(table("5.00")));
         RuleDrafter.Result result = RuleDrafter.draft(rules, List.of());
-        assertTrue(result.noLongerFound().contains(RuleFixtures.FEE_ID));
+        assertTrue(result.noLongerFound().contains(RuleFixtures.FEE_ID + ": method not found"));
     }
 }

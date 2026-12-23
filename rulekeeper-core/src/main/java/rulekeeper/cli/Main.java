@@ -114,6 +114,12 @@ public final class Main {
         long rows = tables.stream().mapToLong(t -> t.rows().size()).sum();
         System.out.printf("Found %d money methods; sampled %d with %d recorded examples. Report: %s%n",
                 findings.size(), sampled, rows, out.resolve("report.md"));
+        long missing = tables.stream().filter(t -> !t.sampled() && t.skipReason().contains(ValueTypes.ADD_SOURCE)).count();
+        if (missing > 0) {
+            System.out.printf("%d %s not run because %s code whose source was not given. If it is your own code in another"
+                    + " module, add its source folder with --follow-src.%n", missing, missing == 1 ? "method was" : "methods were",
+                    missing == 1 ? "it reaches" : "they reach");
+        }
         printRefusedTypes(types);
         return 0;
     }
@@ -126,25 +132,21 @@ public final class Main {
             urls.add(Path.of(entry).toUri().toURL());
         }
         TypesFile file = typesFile(options);
-        if (file == TypesFile.NONE && options.containsKey("--follow-src")) {
-            throw new IllegalArgumentException("--follow-src is only used together with --types");
-        }
         try (URLClassLoader loader = new URLClassLoader(urls.toArray(URL[]::new), Main.class.getClassLoader())) {
-            ValueTypes types = ValueTypes.NONE;
-            if (file != TypesFile.NONE) {
-                List<Path> sources = new ArrayList<>(List.of(required(options, "--src")));
-                if (options.containsKey("--follow-src")) {
-                    for (String entry : options.get("--follow-src").split(File.pathSeparator)) {
-                        if (!Files.isDirectory(Path.of(entry))) {
-                            throw new IllegalArgumentException("Not found: " + entry);
-                        }
-                        sources.add(Path.of(entry));
+            List<Path> sources = new ArrayList<>(List.of(required(options, "--src")));
+            if (options.containsKey("--follow-src")) {
+                for (String entry : options.get("--follow-src").split(File.pathSeparator)) {
+                    if (!Files.isDirectory(Path.of(entry))) {
+                        throw new IllegalArgumentException("Not found: " + entry);
                     }
+                    sources.add(Path.of(entry));
                 }
-                types = new ValueTypes(file, loader, new CallTracer(sources, classes, ValueTypes.binaryNames(file, loader)));
-                statuses.addAll(types.statuses());
             }
-            return new BehaviorSampler(loader, maxCases, types).sampleAll(findings);
+            try (CallTracer tracer = new CallTracer(sources, classes, ValueTypes.binaryNames(file, loader))) {
+                ValueTypes types = new ValueTypes(file, loader, tracer);
+                statuses.addAll(types.statuses());
+                return new BehaviorSampler(loader, maxCases, types).sampleAll(findings);
+            }
         }
     }
 
@@ -180,7 +182,7 @@ public final class Main {
         }
         if (!r.noLongerFound().isEmpty()) {
             System.out.println("\nRule files whose method was not found or not sampled this time (a person must review them):");
-            r.noLongerFound().forEach(id -> System.out.println("  - " + id));
+            r.noLongerFound().forEach(line -> System.out.println("  - " + line));
         }
         return 0;
     }
@@ -501,10 +503,10 @@ public final class Main {
 
                   rulekeeper scan   --src <dir> [--out <dir>]
                   rulekeeper sample --src <dir> --classes <dir> --out <dir> [--max-cases 60]
-                             [--types <file> [--follow-src <dirs>]]
+                             [--types <file>] [--follow-src <dirs>]
                   rulekeeper diff   --baseline <examples dir> --current <examples dir> [--out <file.md>]
                   rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
-                             [--types <file> [--follow-src <dirs>]]
+                             [--types <file>] [--follow-src <dirs>]
                   rulekeeper checks --src <dir> --rules <dir> --out <test source dir> [--types <file>]
                   rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [proposer options]
                   rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765] [--types <file>]
@@ -529,9 +531,11 @@ public final class Main {
                 keygen  writes an Ed25519 key pair for signing evidence
                 evidence  writes evidence.json (signed if a key is given) and a readable evidence.md for auditors
                 verify-evidence  checks the signature and that files still match; exits 5 if not verified
+                sample and rules run a method only after following it through every project class it reaches; one with a
+                        side effect anywhere is not run. --follow-src lists other source folders (other modules) to
+                        follow calls into
                 --types names a file that says how the project's own value types (such as Money) are built, so that
-                        methods using them can run; the code that builds them is checked first and refused if it has
-                        side effects. --follow-src lists other source folders (other modules) to follow that code into
+                        methods using them can run; it is also where a person vouches for code that cannot be followed
                 mutation-targets  prints the classes PIT should mutate: rule-covered methods the diff touches
                 mutation  reads PIT's report; exits 4 if a touched rule-covered method has checks that notice no change
                 """;

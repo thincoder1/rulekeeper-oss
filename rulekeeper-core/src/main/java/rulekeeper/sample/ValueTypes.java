@@ -29,9 +29,6 @@ import rulekeeper.types.TypesFile;
  */
 public final class ValueTypes {
 
-    /** No declared types. */
-    public static final ValueTypes NONE = new ValueTypes(TypesFile.NONE);
-
     /** What became of one declared type. {@code refusal} is null if it can be used. */
     public record Status(TypesFile.ValueType type, String refusal, List<TypesFile.Vouch> vouchedBy) {
     }
@@ -60,15 +57,14 @@ public final class ValueTypes {
         private final Set<TypesFile.Vouch> vouches = new LinkedHashSet<>();
     }
 
+    /** Part of the reason given when following stopped at code whose source was not given. */
+    public static final String ADD_SOURCE = "add its source folder with --follow-src";
+
     private final TypesFile file;
     private final CallTracer tracer;
     private final Map<String, Resolved> resolved = new LinkedHashMap<>();
 
-    private ValueTypes(TypesFile file) {
-        this.file = file;
-        this.tracer = null;
-    }
-
+    /** @param file the declared types, or {@link TypesFile#NONE}; methods are followed either way */
     public ValueTypes(TypesFile file, ClassLoader loader, CallTracer tracer) {
         this.file = file;
         this.tracer = tracer;
@@ -79,6 +75,9 @@ public final class ValueTypes {
             Resolved r = resolved.get(t.simpleName());
             if (r.refusal == null) {
                 r.refusal = judge(t, r);
+            }
+            if (r.refusal == null) {
+                r.refusal = unusableValue(t, r); // reads enum constants, which runs the enum, so only after judging
             }
         }
         // a type is only as usable as the types it is built from
@@ -171,15 +170,6 @@ public final class ValueTypes {
             } else if (!InputGenerator.canParse(partType)) {
                 r.refusal = "its part " + p.name() + " is a " + p.simpleType() + ", which is neither a plain value nor a declared type";
                 return r;
-            } else {
-                for (String v : t.values().getOrDefault(p.name(), List.of())) {
-                    try {
-                        InputGenerator.parse(v, partType);
-                    } catch (IllegalArgumentException e) {
-                        r.refusal = "a value for " + p.name() + " cannot be used: " + e.getMessage();
-                        return r;
-                    }
-                }
             }
         }
         try {
@@ -196,6 +186,20 @@ public final class ValueTypes {
             r.refusal = "amount must name a method that returns BigDecimal, long or int";
         }
         return r;
+    }
+
+    private static String unusableValue(TypesFile.ValueType t, Resolved r) {
+        for (int i = 0; i < t.parts().size(); i++) {
+            String part = t.parts().get(i).name();
+            for (String v : t.values().getOrDefault(part, List.of())) {
+                try {
+                    InputGenerator.parse(v, r.maker.getParameterTypes()[i]);
+                } catch (IllegalArgumentException e) {
+                    return "a value for " + part + " cannot be used: " + e.getMessage();
+                }
+            }
+        }
+        return null;
     }
 
     private static Method noArgs(Class<?> type, String name) throws NoSuchMethodException {
@@ -215,11 +219,29 @@ public final class ValueTypes {
             return null; // the JDK's own number and date types
         }
         List<CallTracer.Problem> problems = new ArrayList<>(trace(r.maker));
+        problems.addAll(traceEnums(r.maker));
         problems.addAll(trace(r.show));
         if (r.amount != null) {
             problems.addAll(trace(r.amount));
         }
         return refusal(problems, r.vouches);
+    }
+
+    /** Listing an enum's constants runs its start-up code, and recording one runs its toString. */
+    private List<CallTracer.Problem> traceEnums(Executable e) {
+        List<CallTracer.Problem> problems = new ArrayList<>();
+        for (Class<?> type : e.getParameterTypes()) {
+            if (type.isEnum() && type.getClassLoader() != null) {
+                problems.addAll(tracer.hasSource(type.getName()) ? tracer.trace(type.getName(), "toString", List.of())
+                        : noSource(type.getName()));
+            }
+        }
+        return problems;
+    }
+
+    private static List<CallTracer.Problem> noSource(String binaryName) {
+        String name = binaryName.replace('$', '.');
+        return List.of(new CallTracer.Problem(CallTracer.Kind.UNSEEN, name, "the source of " + name + " is not in --src or --follow-src"));
     }
 
     private List<CallTracer.Problem> trace(Executable e) {
@@ -228,8 +250,7 @@ public final class ValueTypes {
             return List.of();
         }
         if (!tracer.hasSource(owner)) {
-            String name = owner.replace('$', '.');
-            return List.of(new CallTracer.Problem(CallTracer.Kind.UNSEEN, name, "the source of " + name + " is not in --src or --follow-src"));
+            return noSource(owner);
         }
         return tracer.trace(owner, e instanceof Constructor ? "<init>" : e.getName(),
                 Stream.of(e.getParameterTypes()).map(Class::getSimpleName).map(MethodFinding::simpleTypeName).toList());
@@ -239,6 +260,7 @@ public final class ValueTypes {
     private String refusal(Collection<CallTracer.Problem> problems, Set<TypesFile.Vouch> used) {
         Set<String> open = new LinkedHashSet<>();
         boolean vouchable = true;
+        boolean sourceMissing = false;
         for (CallTracer.Problem p : problems) {
             TypesFile.Vouch vouch = p.kind() == CallTracer.Kind.EFFECT ? null : file.vouches().stream()
                     .filter(v -> v.code().equals(p.subject())).findFirst().orElse(null);
@@ -247,6 +269,7 @@ public final class ValueTypes {
             } else {
                 open.add(p.text());
                 vouchable &= p.kind() != CallTracer.Kind.EFFECT;
+                sourceMissing |= tracer.sourceMayBeMissing(p);
             }
         }
         if (open.isEmpty()) {
@@ -254,7 +277,9 @@ public final class ValueTypes {
         }
         List<String> first = open.stream().limit(3).toList();
         return String.join("; ", first) + (open.size() > 3 ? "; and " + (open.size() - 3) + " more" : "")
-                + (vouchable ? " (a person can vouch for this in the types file)" : "");
+                + (!vouchable ? "" : sourceMissing
+                        ? " (if this is your own code, " + ADD_SOURCE + "; otherwise a person can vouch for it in a types file)"
+                        : " (a person can vouch for this in a types file)");
     }
 
     /**
@@ -282,13 +307,14 @@ public final class ValueTypes {
             return "returns a " + declared.simpleName() + ", which cannot be used: " + result.refusal;
         }
         List<CallTracer.Problem> problems = new ArrayList<>(trace(method));
+        problems.addAll(traceEnums(method));
         if (constructor != null) {
             problems.addAll(trace(constructor));
         }
         TypesFile.ValueType returned = returned(finding, method);
         if (returned != null) {
             used.addAll(resolved.get(returned.simpleName()).vouches);
-        } else if (tracer.hasSource(method.getReturnType().getName()) && !method.getReturnType().isEnum()
+        } else if (tracer.hasSource(method.getReturnType().getName())
                 && !printsAsAddress(method.getReturnType())) {
             problems.addAll(tracer.trace(method.getReturnType().getName(), "toString", List.of()));
         }

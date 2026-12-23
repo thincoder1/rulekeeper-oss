@@ -253,8 +253,21 @@ Two mistakes in version 0.1.0 made its Fineract numbers look better than they we
   of another object (4 in `fineract-core`, 13 in `fineract-loan`). Version 0.1.0 looks for side effects only in the
   method's own class, so it ran them, against its own rule that only pure code is ever run. "Known gaps" above
   mentions this; it had not been counted. In 10 of the 17, most inputs ended in "No tenant context available", which
-  shows the tenant's settings were being looked up. **With a types file, every method is followed through all classes and these are refused. Without a
-  types file, the check is still the old one.**
+  shows the tenant's settings were being looked up.
+
+Both are fixed after version 0.1.0. Every method is now followed through all project classes before it is run, with or
+without a types file. The 17 are refused, and so is one more whose calls could not be followed.
+
+| Without a types file | Version 0.1.0: ran | Now: ran | Two or more results |
+| --- | ---: | ---: | ---: |
+| fineract-core | 35 | 30 | 28 |
+| fineract-loan, with `fineract-core`'s source given | 59 | 41 | 4 |
+| fineract-loan on its own | 59 | 9 | 4 |
+| fineract-progressive-loan, with both others' source given | 2 | 0 | 0 |
+
+A project split into modules has to name the other modules' source folders with `--follow-src`. Otherwise calls into
+them cannot be followed and those methods are not run; the report says so. Following calls also takes time: on a
+busy laptop these modules took 17 to 41 seconds, against 5 to 12 seconds with version 0.1.0.
 
 ### Do the examples catch changed rules?
 
@@ -296,14 +309,15 @@ The real-bug check reads source only and needs no Fineract build. The other numb
 
 ```bash
 # scan one module
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar scan \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar scan \
   --src ~/rulekeeper-bench/fineract/fineract-loan/src/main/java --out out/fineract-loan
 # Joda-Money: build with mvn compile, then
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar sample \
   --src joda-money/src/main/java --classes joda-money/target/classes --out out/joda
 ```
 
-For the update, add `--types docs/benchmark/types/joda-money-types.yaml` to the Joda-Money command. For
+The jar name is that of the current source; the numbers in sections 1 to 3 need the
+[v0.1.0 release](https://github.com/thincoder1/rulekeeper-oss/releases/tag/v0.1.0). For the update, add `--types docs/benchmark/types/joda-money-types.yaml` to the Joda-Money command. For
 `fineract-loan`, add `--types docs/benchmark/types/fineract-types.yaml --follow-src` with `fineract-core`'s source
 folder, because `Money` lives there. The planted bugs:
 

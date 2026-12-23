@@ -17,8 +17,10 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 
 import rulekeeper.report.ReportWriter;
+import rulekeeper.scan.CallTracer;
 import rulekeeper.scan.MethodFinding;
 import rulekeeper.scan.MoneyScanner;
+import rulekeeper.types.TypesFile;
 
 class BehaviorSamplerTest {
 
@@ -61,7 +63,8 @@ class BehaviorSamplerTest {
     private static List<ExampleTable> sample(Path[] project) throws Exception {
         List<MethodFinding> findings = new MoneyScanner().scan(project[0]);
         try (URLClassLoader loader = new URLClassLoader(new URL[] {project[1].toUri().toURL()}, BehaviorSamplerTest.class.getClassLoader())) {
-            return new BehaviorSampler(loader, 60).sampleAll(findings);
+            return new BehaviorSampler(loader, 60, new ValueTypes(TypesFile.NONE, loader,
+                    new CallTracer(List.of(project[0]), project[1].toString(), List.of()))).sampleAll(findings);
         }
     }
 

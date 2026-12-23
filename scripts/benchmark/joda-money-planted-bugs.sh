@@ -15,7 +15,7 @@ set -euo pipefail
 JODA=${1:?usage: $0 <joda-money clone> [work dir]}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=${2:-$ROOT/target/benchmark/joda-money-bugs}
-RK="$ROOT/rulekeeper-core/target/rulekeeper-core-0.1.0.jar"
+RK="$ROOT/rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar"
 TYPES="$ROOT/docs/benchmark/types/joda-money-types.yaml"
 [ -f "$RK" ] || { echo "Build RuleKeeper first: mvn -q package -pl rulekeeper-core"; exit 2; }
 rm -rf "$WORK" && mkdir -p "$WORK"
@@ -30,7 +30,7 @@ copy() {  # $1 = destination
     cat > "$1/project/pom.xml" <<'POM'
 <project xmlns="http://maven.apache.org/POM/4.0.0">
     <modelVersion>4.0.0</modelVersion>
-    <parent><groupId>rulekeeper</groupId><artifactId>rulekeeper-parent</artifactId><version>0.1.0</version></parent>
+    <parent><groupId>rulekeeper</groupId><artifactId>rulekeeper-parent</artifactId><version>0.2.0-SNAPSHOT</version></parent>
     <artifactId>joda-money-benchmark</artifactId>
     <dependencies>
         <dependency><groupId>org.joda</groupId><artifactId>joda-convert</artifactId><version>3.0.1</version></dependency>
