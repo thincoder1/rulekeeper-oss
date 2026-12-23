@@ -128,8 +128,18 @@ public record Rule(String id, String source, Status status, String sentence, Dec
      *
      * @param inputs parameter name to value, in parameter order
      * @param result what the code returned, or {@code throws Type: message}
+     * @param amount for a result of a declared type such as {@code Money}, its amount as a number; otherwise empty
      */
-    public record Example(Map<String, String> inputs, String result) {
+    public record Example(Map<String, String> inputs, String result, String amount) {
+
+        public Example(Map<String, String> inputs, String result) {
+            this(inputs, result, "");
+        }
+
+        /** The text the numeric properties are checked against. */
+        public String number() {
+            return amount.isEmpty() ? result : amount;
+        }
 
         public Example {
             inputs = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(inputs));

@@ -9,6 +9,11 @@ reported openly because they were made after seeing these projects.
 | [Apache Fineract](https://github.com/apache/fineract) | Open-source core banking (loans, savings, shares), used by microfinance banks | `94ea7ca5c0` (20 Dec 2026) |
 | [Joda-Money](https://github.com/JodaOrg/joda-money) | Small library of money types (`Money`, `BigMoney`, `CurrencyUnit`) | `39d5bbf91c` (14 Dec 2025) |
 
+> **Update, 23 December 2026:** RuleKeeper can now build a project's own value types from a types file. On
+> Joda-Money that takes the methods that ran from 0 to 72 of 79; on Fineract it changes little. It also showed that
+> some figures and one safety claim below were wrong. See [Update: declared value types](#update-23-december-2026-declared-value-types).
+> Sections 1 to 3 are the results of version 0.1.0 and are left as they were measured.
+
 Three questions:
 
 1. **Find:** how many money methods does the scanner find, and are its warnings worth reading?
@@ -193,13 +198,90 @@ For RuleKeeper to run real banking code, three things are needed, in this order 
 
 1. **Input generators for the customer's own value types**, such as `Money`, `MonetaryCurrency` and
    `CurrencyUnit`, declared once per project (for example "a `Money` is built with `Money.of(currency, amount)`").
-   That alone would cover 19 Joda-Money methods and `ProratedInterestCalculator`.
+   *Built since; see the update below. This line used to say it would cover 19 Joda-Money methods and
+   `ProratedInterestCalculator`. Both were wrong: it covers 66 Joda-Money methods, and `ProratedInterestCalculator`
+   also needs the next item.*
 2. **A declared context**, such as "run with a tenant whose rounding mode is HALF_EVEN", so settings read from the
    server become an explicit, recorded part of each example.
 3. **Builders for domain objects** (a loan, an installment) from a small description, for the stateful methods.
 
 Until then, on code like Fineract the scanner's warnings and coverage list are the main value, and the
 run-and-compare checks apply to code written as standalone calculations.
+
+## Update, 23 December 2026: declared value types
+
+A project can now say in a small file how its value types are built, for example "a `Money` is made with
+`Money.of(currency, amount)`". The files used here are [`types/joda-money-types.yaml`](types/joda-money-types.yaml) and
+[`types/fineract-types.yaml`](types/fineract-types.yaml). Before building a type, RuleKeeper follows the code that
+builds and prints it through every class of the project, and refuses the type if that code has side effects. The
+same versions of both projects were used.
+
+### Methods that ran
+
+"Two or more results" counts methods that gave at least two different results that are not errors. The rest ran, but
+their examples say little about a rule.
+
+| Code | Money methods | Version 0.1.0: ran | Two or more results | With a types file: ran | Two or more results |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Joda-Money | 79 | 0 | 0 | **72** | **72** |
+| fineract-core | 225 | 35 | 29 | 34 | 32 |
+| fineract-loan | 480 | 59 | 5 | 41 | 4 |
+| fineract-progressive-loan | 94 | 2 | 0 | 0 | 0 |
+
+**Joda-Money.** 66 of the 72 come from the types file. The other 6 (`BigMoney.plus` and relatives) come from a
+separate scanner fix: `amount.add(…)` on a `BigDecimal` field was taken for a change to a collection. That fix also
+moved 7 Fineract methods from "side effects" to "pure". The 7 methods that still do not run take a text, an
+interface or a parser object (5), or change state (2). Of the 3,653 recorded examples, 185 are errors.
+
+One vouch was needed: `CurrencyUnit` loads its list of currencies when first used, which RuleKeeper cannot judge.
+The file names the benchmark setup, not a person, as the one who vouched.
+
+**Fineract.** Its `Money` is **refused**, as it should be: building one reads the current tenant's rounding mode
+through a cache and a `ThreadLocal`. 36 methods in `fineract-core` and `fineract-loan` are now listed with that as
+the reason. Four `MathUtil` methods that take a `MathContext` are new. None of the six real bugs can be caught by
+running yet: still **0 of 6**. The next step is the declared context (item 2 above).
+
+### Fewer Fineract methods run, on purpose
+
+Two mistakes in version 0.1.0 made its Fineract numbers look better than they were:
+
+- **7 tables held memory addresses** such as `EmiChangeOperation@4db4c89`, which differ on every run (1 in
+  `fineract-core`, 4 in `fineract-loan`, 2 in `fineract-progressive-loan`). So 6 of the "61 of 574 that ran" recorded
+  nothing usable, and the output was not the same on every run, which RuleKeeper promises. Such methods are now
+  listed as "run, but not recorded".
+- **17 of the 89 other methods that ran reach state outside their own class**, such as the tenant's settings or a field
+  of another object (4 in `fineract-core`, 13 in `fineract-loan`). Version 0.1.0 looks for side effects only in the
+  method's own class, so it ran them, against its own rule that only pure code is ever run. "Known gaps" above
+  mentions this; it had not been counted. In 10 of the 17, most inputs ended in "No tenant context available", which
+  shows the tenant's settings were being looked up. **With a types file, every method is followed through all classes and these are refused. Without a
+  types file, the check is still the old one.**
+
+### Do the examples catch changed rules?
+
+Six bugs were planted in copies of Joda-Money: a conversion that ignores the rounding mode, two methods that assume
+two decimals, `Money.of` rounding twice, a subtraction that rounds too early, and a negative conversion rate
+accepted. The list was fixed before the first run. The generated checks are plain JUnit (3,593 tests for 71 methods)
+and pass on the unchanged code.
+
+| | Before/after diff | Generated checks |
+| --- | --- | --- |
+| First run | 4 of 6 | 4 of 6 |
+| After one change to the generated inputs | **5 of 6** | **5 of 6** |
+
+**5 of 6 is not an unseen result.** The first run missed the negative rate, because the starting example converted euros
+to euros, which always fails. A currency passed next to a `Money` now starts at a different currency; the change is
+general, but it was made after seeing the miss. The bug still missed is the double rounding: it only shows on
+amounts with four or more decimals (such as 0.0045), and the generated amounts have at most three. These bugs were
+also chosen by the maker of the tool, and Joda-Money's own tests were not run against them.
+
+### What is still missing
+
+- The scanner finds a money method by `BigDecimal`, rounding and money names in that method. A method whose money is
+  only visible through a type, such as `plus(Money other) { return new Money(amount.add(other.amount)); }`, is not
+  found, so it is not listed as uncovered either. How many there are was not counted.
+- A person can vouch for library code that does have side effects. If that code changes an input or gives a
+  different result the second time, the table is thrown away; other effects are not noticed.
+- A vouch names a class, not a version of it. Evidence records who vouched and the types file's fingerprint.
 
 ## How to reproduce
 
@@ -219,6 +301,14 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar scan \
 # Joda-Money: build with mvn compile, then
 java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar sample \
   --src joda-money/src/main/java --classes joda-money/target/classes --out out/joda
+```
+
+For the update, add `--types docs/benchmark/types/joda-money-types.yaml` to the Joda-Money command. For
+`fineract-loan`, add `--types docs/benchmark/types/fineract-types.yaml --follow-src` with `fineract-core`'s source
+folder, because `Money` lives there. The planted bugs:
+
+```bash
+scripts/benchmark/joda-money-planted-bugs.sh ~/rulekeeper-bench/joda-money
 ```
 
 Running Fineract's code needed its build: Gradle 9.9 with Docker running (its build starts a PostgreSQL container

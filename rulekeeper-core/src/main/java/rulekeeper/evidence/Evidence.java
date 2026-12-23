@@ -24,6 +24,7 @@ import rulekeeper.rules.Rule;
 import rulekeeper.rules.RuleFile;
 import rulekeeper.rules.RuleValidator;
 import rulekeeper.scan.MethodFinding;
+import rulekeeper.types.TypesFile;
 
 /**
  * The evidence record for auditors: for every rule, who decided what and when, fingerprints (SHA-256) of
@@ -45,9 +46,19 @@ public final class Evidence {
      * @param pitReport   PIT {@code mutations.xml}, or null if the mutation gate was not run
      * @param commit      the version-control commit the evidence describes, or "" if not known
      * @param date        the date to record, for example {@code 2026-12-19}
+     * @param typesFile   the project's types file, or null if it declares no types
      */
-    public record Inputs(Path src, Path rulesDir, Path checksDir, Path testReports, Path pitReport, String commit, String date) {
+    public record Inputs(Path src, Path rulesDir, Path checksDir, Path testReports, Path pitReport, String commit, String date,
+                         Path typesFile) {
+
+        public Inputs(Path src, Path rulesDir, Path checksDir, Path testReports, Path pitReport, String commit, String date) {
+            this(src, rulesDir, checksDir, testReports, pitReport, commit, date, null);
+        }
     }
+
+    /** Added to the limits when the project declares types. */
+    static final String TYPES_LIMIT = "Inputs of declared types are built the way the types file says. Code listed under "
+            + "declaredTypes.vouched was not checked by RuleKeeper: the named person took responsibility for it.";
 
     static final List<String> LIMITS = List.of(
             "A check proves only the recorded examples and the stated properties. Behavior between examples is not proven.",
@@ -69,6 +80,7 @@ public final class Evidence {
             mutationResult.methods().forEach(m -> mutation.put(m.id(), m));
         }
 
+        TypesFile types = in.typesFile() == null ? TypesFile.NONE : TypesFile.read(in.typesFile());
         List<Object> rules = new ArrayList<>();
         Map<String, Integer> counts = new TreeMap<>();
         int checksRun = 0;
@@ -103,7 +115,7 @@ public final class Evidence {
             rule.put("proposedBy", r.proposal().isEmpty() ? null : r.proposal().by() + " on " + r.proposal().at());
             rule.put("examples", (long) r.examples().size());
             rule.put("properties", properties(r.properties()));
-            List<String> problems = RuleValidator.validate(r, finding);
+            List<String> problems = RuleValidator.validate(r, finding, types);
             if (!problems.isEmpty() && r.status() != Rule.Status.DRAFT) {
                 invalid++;
             }
@@ -113,7 +125,7 @@ public final class Evidence {
             if (finding == null) {
                 check.put("none", "method not found in the source");
             } else {
-                CheckGenerator.Generated g = CheckGenerator.generate(r, fileName, finding);
+                CheckGenerator.Generated g = CheckGenerator.generate(r, fileName, finding, types);
                 if (!g.generated()) {
                     check.put("none", g.skipReason());
                 } else {
@@ -197,8 +209,53 @@ public final class Evidence {
         root.put("summary", summary);
         root.put("rules", rules);
         root.put("notCovered", notCovered);
-        root.put("limits", new ArrayList<Object>(LIMITS));
+        List<Object> limits = new ArrayList<>(LIMITS);
+        if (in.typesFile() != null) {
+            root.put("declaredTypes", declaredTypes(types, in));
+            limits.add(TYPES_LIMIT);
+        }
+        root.put("limits", limits);
         return root;
+    }
+
+    /** The types file: its fingerprint, how each type is built, the fingerprint of its source, and who vouched for what. */
+    private static Map<String, Object> declaredTypes(TypesFile types, Inputs in) throws IOException {
+        Map<String, Object> declared = new LinkedHashMap<>();
+        declared.put("file", in.typesFile().getFileName().toString());
+        declared.put("fileSha256", sha256(in.typesFile()));
+        List<Object> list = new ArrayList<>();
+        for (TypesFile.ValueType t : types.types()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("type", t.type());
+            item.put("builtWith", t.signature());
+            String source = sourceFile(t.type(), in.src());
+            item.put("sourceFile", source);
+            item.put("sourceFileSha256", source == null ? null : sha256(in.src().resolve(source)));
+            list.add(item);
+        }
+        declared.put("types", list);
+        List<Object> vouched = new ArrayList<>();
+        for (TypesFile.Vouch v : types.vouches()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("code", v.code());
+            item.put("by", v.by());
+            item.put("at", v.at());
+            item.put("reason", v.reason());
+            vouched.add(item);
+        }
+        declared.put("vouched", vouched);
+        return declared;
+    }
+
+    /** The file of a class in the source folder, trying the enclosing class for nested ones; null if it is elsewhere. */
+    private static String sourceFile(String type, Path src) {
+        for (String name = type; name.contains("."); name = name.substring(0, name.lastIndexOf('.'))) {
+            String file = name.replace('.', '/') + ".java";
+            if (Files.isRegularFile(src.resolve(file))) {
+                return file;
+            }
+        }
+        return null;
     }
 
     /** A readable copy of the evidence for people. The signed record is the JSON. */
@@ -250,6 +307,19 @@ public final class Evidence {
         for (Object o : nc) {
             Map<String, Object> n = (Map<String, Object>) o;
             md.append("- `").append(n.get("method")).append("`: ").append(n.get("reason")).append('\n');
+        }
+        Map<String, Object> declared = (Map<String, Object>) e.get("declaredTypes");
+        if (declared != null) {
+            md.append("\n## Declared types\n\nFrom `").append(declared.get("file")).append("`:\n\n");
+            for (Object o : (List<Object>) declared.get("types")) {
+                Map<String, Object> t = (Map<String, Object>) o;
+                md.append("- `").append(t.get("type")).append("` is built with `").append(t.get("builtWith")).append("`\n");
+            }
+            for (Object o : (List<Object>) declared.get("vouched")) {
+                Map<String, Object> v = (Map<String, Object>) o;
+                md.append("- ").append(v.get("by")).append(" vouched for `").append(v.get("code")).append("` on ").append(v.get("at"))
+                        .append(": ").append(v.get("reason")).append('\n');
+            }
         }
         md.append("\n## Limits\n\n");
         ((List<Object>) e.get("limits")).forEach(l -> md.append("- ").append(l).append('\n'));

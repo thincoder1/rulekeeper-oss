@@ -52,6 +52,17 @@ public final class BehaviorDiff {
                     changes.add(new Change(displayId, entry.getKey(), entry.getValue(), newResult));
                 }
             }
+            // a result can look the same while its amount changed, for example if the text leaves out decimals
+            Map<String, String> oldAmounts = rows(before.get(id), AMOUNT);
+            Map<String, String> newAmounts = rows(after.get(id), AMOUNT);
+            for (Map.Entry<String, String> entry : oldAmounts.entrySet()) {
+                String newAmount = newAmounts.get(entry.getKey());
+                if (newAmount != null && !newAmount.equals(entry.getValue())
+                        && oldRows.get(entry.getKey()).equals(newRows.get(entry.getKey()))) {
+                    changes.add(new Change(displayId, entry.getKey(), oldRows.get(entry.getKey()) + " (amount " + entry.getValue() + ")",
+                            newRows.get(entry.getKey()) + " (amount " + newAmount + ")"));
+                }
+            }
         }
         for (String id : new TreeSet<>(after.keySet())) {
             if (!before.containsKey(id)) {
@@ -81,25 +92,39 @@ public final class BehaviorDiff {
         return !lines.isEmpty() && lines.get(0).startsWith("# ") ? lines.get(0).substring(2).trim() : fallback;
     }
 
-    /** Maps "param=value, ..." to the result column. Comment lines start with "#"; the next line holds the headers. */
+    /** Header of the extra column that holds the amount of a result of a declared type. */
+    public static final String AMOUNT = "amount of result";
+
     private static Map<String, String> rows(Path tsv) throws IOException {
+        return rows(tsv, "result");
+    }
+
+    /** Maps "param=value, ..." to the named column, or nothing if the file has no such column. Comment lines start with "#"; the next line holds the headers. */
+    private static Map<String, String> rows(Path tsv, String column) throws IOException {
         List<String> lines = Files.readAllLines(tsv, StandardCharsets.UTF_8).stream()
                 .filter(line -> !line.startsWith("#")).toList();
         Map<String, String> rows = new LinkedHashMap<>();
         if (lines.isEmpty()) {
             return rows;
         }
-        String[] headers = lines.get(0).split("\t", -1);
+        List<String> headers = List.of(lines.get(0).split("\t", -1));
+        int inputs = headers.lastIndexOf("result");
+        int wanted = headers.lastIndexOf(column);
+        if (inputs < 0 || wanted < 0) {
+            return rows;
+        }
         for (int i = 1; i < lines.size(); i++) {
             String[] cells = lines.get(i).split("\t", -1);
             StringBuilder key = new StringBuilder();
-            for (int c = 0; c < cells.length - 1 && c < headers.length - 1; c++) {
+            for (int c = 0; c < inputs && c < cells.length; c++) {
                 if (c > 0) {
                     key.append(", ");
                 }
-                key.append(headers[c]).append('=').append(cells[c]);
+                key.append(headers.get(c)).append('=').append(cells[c]);
             }
-            rows.put(key.toString(), cells[cells.length - 1]);
+            if (wanted < cells.length) {
+                rows.put(key.toString(), cells[wanted]);
+            }
         }
         return rows;
     }

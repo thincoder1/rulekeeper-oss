@@ -1,0 +1,12 @@
+--- a/org/joda/money/BigMoney.java
++++ b/org/joda/money/BigMoney.java
+@@ -1522,9 +1522,6 @@
+             }
+             throw new IllegalArgumentException("Cannot convert to the same currency");
+         }
+-        if (conversionMultipler.compareTo(BigDecimal.ZERO) < 0) {
+-            throw new IllegalArgumentException("Cannot convert using a negative conversion multiplier");
+-        }
+         var newAmount = amount.multiply(conversionMultipler);
+         return BigMoney.of(currency, newAmount);
+     }

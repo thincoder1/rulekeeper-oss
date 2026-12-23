@@ -25,9 +25,15 @@ public final class EvidenceVerifier {
      * @param rulesDir  rule folder, or null to skip checking files at all
      * @param checksDir generated-check folder, or null to skip checking the checks
      */
-    @SuppressWarnings("unchecked")
     public static Result verify(byte[] evidenceJson, String signatureFile, String publicKeyPem,
                                 Path src, Path rulesDir, Path checksDir) throws IOException {
+        return verify(evidenceJson, signatureFile, publicKeyPem, src, rulesDir, checksDir, null);
+    }
+
+    /** @param typesFile the types file, or null to skip checking its fingerprint */
+    @SuppressWarnings("unchecked")
+    public static Result verify(byte[] evidenceJson, String signatureFile, String publicKeyPem,
+                                Path src, Path rulesDir, Path checksDir, Path typesFile) throws IOException {
         Signing.Check signature = Signing.verify(evidenceJson, signatureFile, publicKeyPem);
         List<String> mismatches = new ArrayList<>();
         int checked = 0;
@@ -47,6 +53,24 @@ public final class EvidenceVerifier {
                 Map<String, Object> check = (Map<String, Object>) rule.get("check");
                 if (checksDir != null && check != null && check.get("file") != null) {
                     checked += compare(id, "generated check", checksDir, (String) check.get("file"), (String) check.get("sha256"), mismatches);
+                }
+            }
+            Map<String, Object> declared = (Map<String, Object>) evidence.get("declaredTypes");
+            if (typesFile != null) {
+                if (declared == null) {
+                    mismatches.add("the evidence names no types file, but " + typesFile.getFileName() + " was given");
+                } else {
+                    checked += compare("declared types", "types file", typesFile.toAbsolutePath().getParent(),
+                            typesFile.getFileName().toString(), (String) declared.get("fileSha256"), mismatches);
+                }
+            }
+            if (declared != null && src != null) {
+                for (Object o : (List<Object>) declared.get("types")) {
+                    Map<String, Object> type = (Map<String, Object>) o;
+                    if (type.get("sourceFile") != null) {
+                        checked += compare((String) type.get("type"), "code", src, (String) type.get("sourceFile"),
+                                (String) type.get("sourceFileSha256"), mismatches);
+                    }
                 }
             }
         }

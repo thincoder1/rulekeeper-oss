@@ -1,0 +1,11 @@
+--- a/org/joda/money/BigMoney.java
++++ b/org/joda/money/BigMoney.java
+@@ -659,7 +659,7 @@
+      * @return the minor units part of the amount, never null
+      */
+     public BigDecimal getAmountMinor() {
+-        var cdp = getCurrencyUnit().getDecimalPlaces();
++        var cdp = 2;
+         return amount.setScale(cdp, RoundingMode.DOWN).movePointRight(cdp);
+     }
+ 

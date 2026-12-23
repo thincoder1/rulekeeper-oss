@@ -32,6 +32,8 @@ import org.junit.jupiter.api.io.TempDir;
 import rulekeeper.review.Review.Answer;
 import rulekeeper.rules.Rule;
 import rulekeeper.rules.RuleFile;
+import rulekeeper.types.Project;
+import rulekeeper.types.TypesFile;
 
 class ReviewTest {
 
@@ -160,6 +162,42 @@ class ReviewTest {
         HttpResponse<String> confirm = post(http, benBase, form(benPage, "confirm", "", null));
         assertEquals(303, confirm.statusCode(), confirm.body());
         assertEquals("Ben", RuleFile.read(rules.resolve(FILE)).decision().secondApprover());
+    }
+
+    @Test
+    void screenShowsAmountsAndChecksAnswersAgainstTheTypesFile() throws Exception {
+        Path project = Files.createDirectories(rules.resolveSibling("shop-src"));
+        Project.write(project, Project.MONEY);
+        Project.write(project, Project.FEES);
+        String id = "shop.Fees.cardFee(Money,BigDecimal)";
+        Map<String, String> inputs = new LinkedHashMap<>();
+        inputs.put("price.currency", "EUR");
+        inputs.put("price.amount", "0");
+        inputs.put("rate", "0.02");
+        Path file = rules.resolve(RuleFile.fileName(id));
+        RuleFile.write(file, new Rule(id, "shop/Fees.java:7", Rule.Status.DRAFT, "", Rule.Decision.NONE, Rule.Proposal.NONE,
+                Rule.Properties.NONE, List.of(new Rule.Example(inputs, "EUR 0.30", "0.30"))));
+        HttpClient http = HttpClient.newHttpClient();
+
+        ana = new ReviewServer(project, rules, "Ana", "2026-12-23");
+        String base = ana.start(0);
+        String page = get(http, base + "rule?file=" + file.getFileName());
+        HttpResponse<String> refused = post(http, base, form(page, "keep", "", "At least 0.30.", file));
+        assertEquals(400, refused.statusCode());
+        assertTrue(refused.body().contains("--types"), refused.body());
+
+        ben = new ReviewServer(project, rules, "Ben", "2026-12-23", TypesFile.parse(Project.TYPES, "rulekeeper-types.yaml"));
+        base = ben.start(0);
+        page = get(http, base + "rule?file=" + file.getFileName());
+        assertTrue(page.contains("<th>price.amount</th>") && page.contains("<th>amount of result</th>"), page);
+        assertEquals(303, post(http, base, form(page, "keep", "", "At least 0.30.", file)).statusCode());
+        assertEquals("0.30", RuleFile.read(file).examples().get(0).amount(), "saving an answer keeps the amounts");
+    }
+
+    private static Map<String, String> form(String page, String answer, String reason, String sentence, Path file) {
+        Map<String, String> form = form(page, answer, reason, sentence);
+        form.put("file", file.getFileName().toString());
+        return form;
     }
 
     @Test

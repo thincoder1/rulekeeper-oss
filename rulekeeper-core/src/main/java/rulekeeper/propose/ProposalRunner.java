@@ -153,7 +153,9 @@ public final class ProposalRunner {
                 .map(e -> e.inputs().entrySet().stream().map(i -> i.getKey() + "=" + i.getValue())
                         .collect(Collectors.joining(", ")) + " -> " + e.result())
                 .toList();
-        List<String> params = finding.params().stream().map(MethodFinding.Param::name).toList();
+        // for declared types the inputs are the parts, such as price.amount
+        List<String> params = rule.examples().isEmpty() ? finding.params().stream().map(MethodFinding.Param::name).toList()
+                : List.copyOf(rule.examples().get(0).inputs().keySet());
         return new ProposalRequest(rule.id(), finding.sourceFile(), source.method(), source.fields(), source.helpers(), params,
                 finding.moneySignals(), examples);
     }

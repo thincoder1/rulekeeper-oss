@@ -43,6 +43,14 @@ generators for the customer's value types, a declared context (e.g. rounding mod
 The benchmark also fixed 5 RuleKeeper problems, including one breach of "only run pure code" (a method changing state
 through a Lombok setter was run); see the write-up. Clones live outside the repo in `~/rulekeeper-bench`.
 
+Declared value types (23 Dec 2026, branch `value-types`): `--types rulekeeper-types.yaml` says how a project's `Money` is
+built; `CallTracer` follows every method to be run through all project classes (EFFECT: never run; UNSEEN / START_UP: a
+named person may vouch). Joda-Money 0 -> 72 of 79 (66 types, 6 from no longer reading `BigDecimal.add` as a collection
+change); planted bugs in Joda-Money: 4 of 6 on the first run, 5 of 6 after one generator change. Fineract's `Money` is
+refused (tenant rounding through a ThreadLocal), so real bugs by running stay 0 of 6: the declared context is next.
+Found in v0.1.0: 7 Fineract tables recorded memory addresses, and 17 of 89 methods run reached shared state through
+another class. Without `--types` the old own-class check still applies.
+
 ## Layout
 
 ```
@@ -50,6 +58,12 @@ pom.xml                         parent (Java 21, JUnit 5.11.4 BOM)
 rulekeeper-core/                scan/ sample/ report/ cli/
   scan/MoneyScanner             JDK-parser-based detection + classification
   scan/MethodFinding            one finding (category, signals, reasons, warnings, decimal literals)
+  scan/CallTracer               follows a method through all project classes with the JDK type checker; reports side
+                                effects, code it cannot see and start-up code. Refuses when in doubt
+  types/TypesFile               rulekeeper-types.yaml: how value types are built, shown and vouched for (strict reader)
+  types/YamlValues              the small YAML subset shared by rule files and the types file
+  sample/ValueTypes             declared types found in the compiled classes and judged with CallTracer; builds them
+  sample/ObjectState            did a call change its inputs; would a result print as a memory address
   sample/InputGenerator         deterministic boundary inputs (one-factor-at-a-time + spread, capped)
   sample/BehaviorSampler        runs pure methods via reflection, records example tables
   sample/BehaviorDiff           compares two recorded runs (TSV)
@@ -91,7 +105,8 @@ scripts/check-generated-checks.sh  M2 gate: applies each bug, runs demo tests wi
 scripts/check-mutation-gate.sh  [git ref]: PIT (demo `mutation` profile, only *_RuleCheckTest) on rule-covered
                                 methods touched since the ref (all if none); exit 4 if their checks notice no change
 scripts/benchmark/fineract-real-bugs-static.sh  <fineract clone>: scans before/after six real fixes; expects 3 of 6
-docs/                           sample outputs; docs/benchmark (real-code benchmark), docs/video (explainer)
+scripts/benchmark/joda-money-planted-bugs.sh  <joda-money clone>: plants six bugs in copies; expects 5 of 6 (diff and checks)
+docs/                           sample outputs; docs/benchmark (real-code benchmark, types files), docs/video (explainer)
 ```
 
 ## Commands

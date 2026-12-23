@@ -25,6 +25,7 @@ import rulekeeper.rules.RuleValidator;
 import rulekeeper.scan.MethodFinding;
 import rulekeeper.scan.MethodSource;
 import rulekeeper.scan.MoneyScanner;
+import rulekeeper.types.TypesFile;
 
 /**
  * The review screen: a local web page where a person answers keep / bug / don't know for each rule.
@@ -38,6 +39,7 @@ import rulekeeper.scan.MoneyScanner;
 public final class ReviewServer {
 
     private final Path src;
+    private final TypesFile types;
     private final Path rulesDir;
     private final String reviewer;
     private final String today;
@@ -46,6 +48,11 @@ public final class ReviewServer {
     private int port;
 
     public ReviewServer(Path src, Path rulesDir, String reviewer, String today) {
+        this(src, rulesDir, reviewer, today, TypesFile.NONE);
+    }
+
+    public ReviewServer(Path src, Path rulesDir, String reviewer, String today, TypesFile types) {
+        this.types = types;
         this.src = src;
         this.rulesDir = rulesDir;
         this.reviewer = reviewer.strip();
@@ -260,7 +267,7 @@ public final class ReviewServer {
             send(ex, 400, rulePage(file, e.getMessage()));
             return;
         }
-        List<String> problems = RuleValidator.validate(decided, findings().get(decided.id()));
+        List<String> problems = RuleValidator.validate(decided, findings().get(decided.id()), types);
         if (!problems.isEmpty()) {
             send(ex, 400, rulePage(file, "Not saved: " + String.join("; ", problems)));
             return;
@@ -339,11 +346,13 @@ public final class ReviewServer {
         }
         StringBuilder t = new StringBuilder("<table class=\"ex\"><tr>");
         r.examples().get(0).inputs().keySet().forEach(k -> t.append("<th>").append(html(k)).append("</th>"));
-        t.append("<th>result</th></tr>\n");
+        boolean amounts = r.examples().stream().anyMatch(e -> !e.amount().isEmpty());
+        t.append(amounts ? "<th>result</th><th>amount of result</th></tr>\n" : "<th>result</th></tr>\n");
         for (Rule.Example e : r.examples()) {
             t.append("<tr>");
             e.inputs().values().forEach(v -> t.append("<td>").append(html(v)).append("</td>"));
-            t.append("<td class=\"result\">").append(html(e.result())).append("</td></tr>\n");
+            t.append("<td class=\"result\">").append(html(e.result()))
+                    .append(amounts ? "</td><td>" + html(e.amount()) + "</td></tr>\n" : "</td></tr>\n");
         }
         return t.append("</table>\n").toString();
     }

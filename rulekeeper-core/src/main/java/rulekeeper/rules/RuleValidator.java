@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import rulekeeper.scan.MethodFinding;
+import rulekeeper.types.TypesFile;
 
 /**
  * Checks a rule before it is turned into a check. Everything here is computed from the rule file and
@@ -28,6 +29,11 @@ public final class RuleValidator {
      * @param finding the scanned method the rule describes, or null if it was not found in the source
      */
     public static List<String> validate(Rule rule, MethodFinding finding) {
+        return validate(rule, finding, TypesFile.NONE);
+    }
+
+    /** @param types the project's declared types; needed when the rule's inputs are parts of such a type */
+    public static List<String> validate(Rule rule, MethodFinding finding, TypesFile types) {
         List<String> problems = new ArrayList<>();
         Rule.Decision d = rule.decision();
         switch (rule.status()) {
@@ -60,12 +66,17 @@ public final class RuleValidator {
         } else if (!finding.id().equals(rule.id())) {
             problems.add("rule id does not match the scanned method " + finding.id());
         } else {
-            List<String> names = finding.params().stream().map(MethodFinding.Param::name).toList();
+            List<String> names = types.inputNames(finding);
             for (Rule.Example e : rule.examples()) {
                 List<String> keys = List.copyOf(e.inputs().keySet());
+                if (!keys.equals(names) && types == TypesFile.NONE && needsTypes(keys)) {
+                    problems.add("example inputs " + keys + " are parts of declared types; pass the types file with --types");
+                    break;
+                }
                 if (!keys.equals(names)) {
                     problems.add("example inputs " + keys + " do not match the method's parameters " + names
-                            + " (were parameters renamed? record the rule again)");
+                            + " (were parameters renamed"
+                            + (types == TypesFile.NONE ? "" : ", or was the types file changed") + "? record the rule again)");
                     break;
                 }
             }
@@ -74,7 +85,20 @@ public final class RuleValidator {
             problems.add("rule has no examples, so its check could never fail");
         }
         problems.addAll(propertyProblems(rule, finding));
+        if (finding != null && types.returned(finding) != null && checksNumbers(rule.properties()) && !rule.examples().isEmpty()
+                && rule.examples().stream().allMatch(e -> number(e.number()) == null)) {
+            problems.add("the stated properties are about numbers, but no recorded result is one, so they would check nothing; "
+                    + "name the amount of " + types.returned(finding).simpleName() + " in the types file and record the rule again");
+        }
         return problems;
+    }
+
+    private static boolean needsTypes(List<String> keys) {
+        return keys.stream().anyMatch(k -> k.contains(".") || k.equals(TypesFile.RECEIVER));
+    }
+
+    private static boolean checksNumbers(Rule.Properties p) {
+        return p.scale() != null || !p.minimum().isEmpty() || !p.maximum().isEmpty() || p.neverNegative() || !p.neverDecreasesIn().isEmpty();
     }
 
     /** Problems with the stated properties only. Used on its own to reject AI-proposed properties. */
@@ -95,7 +119,7 @@ public final class RuleValidator {
             problems.add("properties.never-decreases-in names \"" + p.neverDecreasesIn() + "\", which is not an input");
         }
         for (Rule.Example e : rule.examples()) {
-            BigDecimal r = number(e.result());
+            BigDecimal r = number(e.number());
             if (r == null) {
                 continue;
             }
@@ -127,7 +151,7 @@ public final class RuleValidator {
         Map<String, TreeMap<BigDecimal, Rule.Example>> groups = new LinkedHashMap<>();
         for (Rule.Example e : examples) {
             BigDecimal x = number(e.inputs().get(input));
-            if (x == null || number(e.result()) == null) {
+            if (x == null || number(e.number()) == null) {
                 continue;
             }
             Map<String, String> others = new LinkedHashMap<>(e.inputs());
@@ -138,7 +162,7 @@ public final class RuleValidator {
         for (TreeMap<BigDecimal, Rule.Example> group : groups.values()) {
             Rule.Example previous = null;
             for (Rule.Example e : group.values()) {
-                if (previous != null && number(e.result()).compareTo(number(previous.result())) < 0) {
+                if (previous != null && number(e.number()).compareTo(number(previous.number())) < 0) {
                     problems.add("properties.never-decreases-in is " + input + " but the result goes down from "
                             + previous.result() + " (" + describe(previous) + ") to " + e.result() + " (" + describe(e) + ")");
                 }

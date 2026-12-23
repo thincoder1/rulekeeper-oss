@@ -66,12 +66,13 @@ public final class RuleDrafter {
     static List<Rule.Example> examples(ExampleTable table) {
         List<Rule.Example> examples = new ArrayList<>();
         int params = table.headers().size() - 1;
-        for (List<String> row : table.rows()) {
+        for (int r = 0; r < table.rows().size(); r++) {
+            List<String> row = table.rows().get(r);
             Map<String, String> inputs = new LinkedHashMap<>();
             for (int i = 0; i < params; i++) {
                 inputs.put(table.headers().get(i), row.get(i));
             }
-            examples.add(new Rule.Example(inputs, row.get(params)));
+            examples.add(new Rule.Example(inputs, row.get(params), table.amounts().isEmpty() ? "" : table.amounts().get(r)));
         }
         return examples;
     }

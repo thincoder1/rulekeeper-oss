@@ -1,0 +1,19 @@
+# Joda-Money's value types, for the RuleKeeper benchmark (docs/benchmark/README.md).
+types:
+  - type: "org.joda.money.CurrencyUnit"
+    build: "of(String currencyCode)"
+    values: {currencyCode: ["EUR", "JPY", "BHD"]}   # 2, 0 and 3 decimal places
+    show: "getCode()"
+  - type: "org.joda.money.Money"
+    build: "of(CurrencyUnit currency, BigDecimal amount)"
+    show: "toString()"
+    amount: "getAmount()"
+  - type: "org.joda.money.BigMoney"
+    build: "of(CurrencyUnit currency, BigDecimal amount)"
+    show: "toString()"
+    amount: "getAmount()"
+vouched:
+  - code: "org.joda.money.CurrencyUnit"
+    by: "benchmark setup (Claude), not a person's approval"
+    at: "2026-12-23"
+    reason: "Loads its list of currencies from its own jar when first used; nothing in the benchmark changes the list."

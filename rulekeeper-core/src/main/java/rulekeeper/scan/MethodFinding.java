@@ -72,7 +72,8 @@ public record MethodFinding(
         return id().replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
-    static String simpleTypeName(String type) {
+    /** A type without its package, generics or array brackets. */
+    public static String simpleTypeName(String type) {
         String withoutGenerics = type.replaceAll("<.*>", "").replace("[]", "").replace("...", "").trim();
         int dot = withoutGenerics.lastIndexOf('.');
         return dot >= 0 ? withoutGenerics.substring(dot + 1) : withoutGenerics;
