@@ -1,0 +1,11 @@
+--- a/org/joda/money/Money.java
++++ b/org/joda/money/Money.java
+@@ -93,7 +93,7 @@
+         MoneyUtils.checkNotNull(currency, "CurrencyUnit must not be null");
+         MoneyUtils.checkNotNull(amount, "Amount must not be null");
+         MoneyUtils.checkNotNull(roundingMode, "RoundingMode must not be null");
+-        var scaledAmount = amount.setScale(currency.getDecimalPlaces(), roundingMode);
++        var scaledAmount = amount.setScale(currency.getDecimalPlaces() + 1, roundingMode).setScale(currency.getDecimalPlaces(), roundingMode);
+         return new Money(BigMoney.of(currency, scaledAmount));
+     }
+ 

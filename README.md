@@ -11,7 +11,7 @@ It is being built for regulated Java teams (banks, insurers, fintechs) whose cod
 | Step | What happens | Uses AI? |
 | --- | --- | --- |
 | Scan | Parses Java source with the JDK's own parser and finds methods that handle money (BigDecimal, rounding modes, rate/fee/interest names, money in `double`) | No |
-| Classify | Marks each method as a *pure calculation*, *side effects* (repositories, clients, console, field writes) or *nondeterministic* (clock, randomness). Only pure methods are ever run | No |
+| Classify | Marks each method as a *pure calculation*, *side effects* (repositories, clients, console, field writes) or *nondeterministic* (clock, randomness). Only pure methods are run (see Known limits for how far this check looks) | No |
 | Sample | Runs pure methods on boundary inputs: half-cent ties, sign changes, leap days, and one cent either side of every constant in the method | No |
 | Record | Writes draft example tables (YAML for people, TSV for machines) and a Markdown report with honest coverage | No |
 | Compare | Diffs two recorded runs and lists every input whose result changed | No |
@@ -92,6 +92,33 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar rules \
 java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar checks \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
 ```
+
+### Your own value types (Money and similar)
+
+Methods that take, return or belong to a type such as `Money` need to know how to build one. Say so once, in a file such as `rulekeeper-types.yaml`, and pass it with `--types` to `sample`, `rules`, `checks`, `review`, `evidence` and `verify-evidence`:
+
+```yaml
+types:
+  - type: "org.joda.money.CurrencyUnit"
+    build: "of(String currencyCode)"              # one public static factory, or "new CurrencyUnit(...)"
+    values: {currencyCode: ["EUR", "JPY", "BHD"]} # values to try; required for text, optional for the rest
+    show: "getCode()"                             # what to record for a result; toString() if left out
+  - type: "org.joda.money.Money"
+    build: "of(CurrencyUnit currency, BigDecimal amount)"
+    amount: "getAmount()"                         # lets scale, minimum and similar apply to a Money result
+vouched:
+  - code: "org.joda.money.CurrencyUnit"
+    by: "Your Name"
+    at: "2026-12-23"
+    reason: "Loads its currency list from its own jar when first used; nothing changes it."
+```
+
+- Examples record the parts (`price.currency`, `price.amount`; `this.amount` for the object a method is called on), so generated checks rebuild the objects in plain Java, without RuleKeeper.
+- **Before anything is built, the code is checked.** RuleKeeper follows the factory, `show`, `amount` and every method it is about to run through all classes of the project. A side effect (shared state, clock, files, a changed object) means it is not run, and nobody can override that.
+- **Code it cannot follow** (a library, or code a class runs when first used) is refused unless a named person vouches for it, with a date and a reason. Reports and evidence show who vouched for what.
+- Every example gets new objects and is run twice. If an input changed, the results differ, or the result prints as a memory address, the method is listed as "run, but not recorded".
+- If your types live in another module, add its source folders with `--follow-src` on `sample` and `rules`.
+- The file is optional. An empty one (`types:`) still turns on the stricter check for every method.
 
 Optionally, have an AI model propose a sentence and properties for each draft first. Each proposer is a separate module, so `rulekeeper-core` keeps no third-party dependencies. All proposers send the same instructions and are checked the same way.
 
@@ -196,16 +223,16 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar verify-evidence \
 
 ```
 rulekeeper scan   --src <dir> [--out <dir>]
-rulekeeper sample --src <dir> --classes <dir> --out <dir> [--max-cases 60]
+rulekeeper sample --src <dir> --classes <dir> --out <dir> [--max-cases 60] [--types <file> [--follow-src <dirs>]]
 rulekeeper diff   --baseline <examples dir> --current <examples dir> [--out <file.md>]
-rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
-rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
+rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60] [--types <file> [--follow-src <dirs>]]
+rulekeeper checks --src <dir> --rules <dir> --out <test source dir> [--types <file>]
 rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [--mode batch|sync] [--model id] [--effort high] [--pause-seconds 5]
-rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765]
+rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765] [--types <file>]
 rulekeeper mutation-targets --src <dir> --rules <dir> [--diff <unified diff>]
 rulekeeper keygen --out <folder>
-rulekeeper evidence --src <dir> --rules <dir> --checks <test source dir> --out <folder> [--test-reports <dir>] [--pit-report <mutations.xml>] [--commit <id>] [--date yyyy-mm-dd] [--private-key <file> | --private-key-env <VARIABLE>]
-rulekeeper verify-evidence --evidence <evidence.json> --public-key <file> [--signature <file>] [--rules <dir> --src <dir> --checks <dir>]
+rulekeeper evidence --src <dir> --rules <dir> --checks <test source dir> --out <folder> [--test-reports <dir>] [--pit-report <mutations.xml>] [--commit <id>] [--date yyyy-mm-dd] [--private-key <file> | --private-key-env <VARIABLE>] [--types <file>]
+rulekeeper verify-evidence --evidence <evidence.json> --public-key <file> [--signature <file>] [--rules <dir> --src <dir> --checks <dir>] [--types <file>]
 rulekeeper mutation --src <dir> --rules <dir> --pit-report <mutations.xml> [--diff <unified diff>] [--out <file.md>]
 ```
 
@@ -214,7 +241,7 @@ Exit codes: 0 success, 1 recorded behavior changed (`diff`), 2 usage or input er
 ## Project layout
 
 ```
-rulekeeper-core/     scanner, input generator, sampler, diff, rules, check generator, reports, command line
+rulekeeper-core/     scanner, input generator, value types, sampler, diff, rules, check generator, reports, command line
 rulekeeper-ai-claude/ optional AI rule proposer for Claude (third-party dependencies stay in the ai modules)
 rulekeeper-ai-gemini/ optional AI rule proposer for Gemini
 minibank-demo/       demo bank with money rules, typical tests, planted-bugs/, rules/ and generated *_RuleCheckTest checks
@@ -226,9 +253,11 @@ rulekeeper-public-key.pem  public key that checks this repository's CI evidence 
 
 ## Known limits (version 0.1)
 
-- Only methods whose parameters are BigDecimal, int, long, double, boolean, LocalDate or enums are sampled. Others are listed as "not run" with the reason.
-- Instance methods are sampled only when the class has a no-argument constructor.
-- Side-effect detection is name-based (types ending in Repository, Client, Dao and similar; field writes; console and file I/O). It errs toward *not* running a method.
+- Only methods whose parameters are BigDecimal, int, long, double, boolean, LocalDate, enums or a type declared in your types file are sampled. Others are listed as "not run" with the reason.
+- Instance methods are sampled only when the class has a no-argument constructor or is declared in your types file.
+- **Without a types file, side effects are looked for only in the method's own class,** by name (types ending in Repository, Client, Dao and similar; field writes; console and file I/O). A method that reaches shared state through another class can be run: in Apache Fineract this happened for 17 of 89 methods. With a types file, even an empty one, every method is followed through all classes and refused if in doubt.
+- A money method is found by BigDecimal, rounding and money names in that method. One that only passes `Money` objects around is not found, and so not listed.
+- The generated amounts have at most three decimals, so a mistake that only shows on finer amounts (such as rounding twice) is missed unless you list such values.
 - Rules that span several methods or need a database are out of scope until recorded scenarios arrive in a later version.
 - Example tables are drafts. Nothing is approved until a person decides it in the review screen or in the rule file.
 - Reviewer names are self-declared in the review screen; the commit and pull request review identify people. The evidence signature proves the record was not changed after signing and which key signed it, not who typed each name.

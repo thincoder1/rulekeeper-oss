@@ -59,6 +59,11 @@ public final class MoneyScanner {
             // so a call to one is never treated as pure.
             "Service", "Handler");
 
+    /** Whether a class name says it stores data or talks to another system. */
+    static boolean isSideEffectType(String simpleName) {
+        return SIDE_EFFECT_TYPE_SUFFIXES.stream().anyMatch(simpleName::endsWith);
+    }
+
     private static final Set<String> NONDETERMINISTIC_CALLS = Set.of(
             "LocalDate.now", "LocalDateTime.now", "LocalTime.now", "Instant.now", "ZonedDateTime.now",
             "OffsetDateTime.now", "YearMonth.now", "Year.now", "System.currentTimeMillis", "System.nanoTime",
@@ -66,6 +71,9 @@ public final class MoneyScanner {
 
     private static final Set<String> IO_RECEIVERS = Set.of(
             "System.out", "System.err", "Files", "Paths", "HttpClient", "Runtime.getRuntime()");
+
+    /** Types whose {@code add} and the like return a new value, so calling them on a field changes nothing. */
+    private static final Set<String> UNCHANGEABLE_TYPES = Set.of("BigDecimal", "BigInteger", "String");
 
     private static final Set<String> MUTATOR_METHODS = Set.of(
             "put", "putAll", "putIfAbsent", "add", "addAll", "remove", "removeIf", "clear", "set", "offer",
@@ -459,12 +467,13 @@ public final class MoneyScanner {
                 String receiverType = resolveType(select.getExpression());
                 if (receiverType != null) {
                     String simple = MethodFinding.simpleTypeName(receiverType);
-                    if (SIDE_EFFECT_TYPE_SUFFIXES.stream().anyMatch(simple::endsWith)) {
+                    if (isSideEffectType(simple)) {
                         sideEffects.add("calls " + simple + "." + name + "() (storage or external system)");
                     }
                 }
                 String field = fieldName(select.getExpression());
-                if (field != null && MUTATOR_METHODS.contains(name)) {
+                if (field != null && MUTATOR_METHODS.contains(name)
+                        && (receiverType == null || !UNCHANGEABLE_TYPES.contains(MethodFinding.simpleTypeName(receiverType)))) {
                     sideEffects.add("modifies field '" + field + "' (" + name + ")");
                 }
             }

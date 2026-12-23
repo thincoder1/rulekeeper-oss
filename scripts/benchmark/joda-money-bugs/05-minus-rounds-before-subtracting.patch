@@ -1,0 +1,11 @@
+--- a/org/joda/money/BigMoney.java
++++ b/org/joda/money/BigMoney.java
+@@ -1204,7 +1204,7 @@
+         if (amountToSubtract.compareTo(BigDecimal.ZERO) == 0) {
+             return this;
+         }
+-        var newAmount = amount.subtract(amountToSubtract);
++        var newAmount = amount.subtract(amountToSubtract.setScale(getScale(), roundingMode));
+         newAmount = newAmount.setScale(getScale(), roundingMode);
+         return BigMoney.of(currency, newAmount);
+     }

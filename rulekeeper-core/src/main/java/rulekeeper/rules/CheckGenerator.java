@@ -1,10 +1,13 @@
 package rulekeeper.rules;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import rulekeeper.scan.MethodFinding;
+import rulekeeper.types.TypesFile;
 
 /**
  * Turns a decided rule into a plain JUnit 5 test class. No AI is involved and the generated test does
@@ -35,6 +38,11 @@ public final class CheckGenerator {
     }
 
     public static Generated generate(Rule rule, String ruleFileName, MethodFinding finding) {
+        return generate(rule, ruleFileName, finding, TypesFile.NONE);
+    }
+
+    /** @param types how the project's declared types are built; the check builds them the same way */
+    public static Generated generate(Rule rule, String ruleFileName, MethodFinding finding, TypesFile types) {
         if (!rule.locksBehavior()) {
             return skip(rule.status() == Rule.Status.BUG
                     ? "bug confirmed by " + rule.decision().by() + " and " + rule.decision().secondApprover()
@@ -44,16 +52,21 @@ public final class CheckGenerator {
         if (finding.isPrivate()) {
             return skip("private method: a generated check cannot call it; decide the rules of the public methods that use it");
         }
-        if (!finding.isStatic() && !finding.classHasNoArgConstructor()) {
+        TypesFile.Shape declaredReceiver = types.receiver(finding);
+        if (!finding.isStatic() && declaredReceiver == null && !finding.classHasNoArgConstructor()) {
             return skip("needs an object that cannot be created without arguments");
         }
+        List<TypesFile.Shape> shapes = types.parameters(finding);
+        List<String> names = types.inputNames(finding);
+        Map<String, String> variables = variables(names);
+        List<String> ids = List.copyOf(variables.values());
         List<String> conversions = new ArrayList<>();
-        for (MethodFinding.Param p : finding.params()) {
-            String conversion = conversion(p.simpleType(), p.name());
-            if (conversion == null) {
-                return skip("no check generator for parameter type " + p.simpleType() + " yet");
+        try {
+            for (TypesFile.Shape shape : shapes) {
+                conversions.add(build(shape, variables));
             }
-            conversions.add(conversion);
+        } catch (NoConversion e) {
+            return skip("no check generator for parameter type " + e.getMessage() + " yet");
         }
 
         String binary = finding.binaryClassName();
@@ -62,8 +75,15 @@ public final class CheckGenerator {
         String nestedName = binary.substring(dot + 1);
         String typeInCode = nestedName.replace('$', '.');
         String className = checkClassName(finding);
-        List<String> names = finding.params().stream().map(MethodFinding.Param::name).toList();
-        String receiver = finding.isStatic() ? typeInCode : "new " + typeInCode + "()";
+        String receiver;
+        try {
+            receiver = finding.isStatic() ? typeInCode
+                    : declaredReceiver != null ? build(declaredReceiver, variables) : "new " + typeInCode + "()";
+        } catch (NoConversion e) {
+            return skip("no check generator for " + e.getMessage() + ", a part of " + typeInCode + ", yet");
+        }
+        TypesFile.ValueType returned = types.returned(finding);
+        boolean amounts = rule.examples().stream().anyMatch(e -> !e.amount().isEmpty());
         String call = receiver + "." + finding.methodName() + "(" + String.join(", ", conversions) + ")";
         String rowArgs = java.util.stream.IntStream.range(0, names.size()).mapToObj(i -> "row[" + i + "]")
                 .collect(Collectors.joining(", "));
@@ -83,6 +103,9 @@ public final class CheckGenerator {
         if (!rule.proposal().isEmpty()) {
             j.append("// Sentence and properties first proposed by ").append(oneLine(rule.proposal().by()))
                     .append(" (AI guess), then decided by a person as above.\n");
+        }
+        if (types.usedBy(finding)) {
+            j.append("// Inputs are built as ").append(oneLine(types.name())).append(" says.\n");
         }
         if (!pkg.isEmpty()) {
             j.append("package ").append(pkg).append(";\n");
@@ -111,12 +134,16 @@ public final class CheckGenerator {
                 """);
         j.append("@DisplayName(").append(javaString("Rule: " + shortId + " [" + rule.status().yaml() + "]")).append(")\n");
         j.append("class ").append(className).append(" {\n\n");
-        j.append("    /** Recorded inputs (").append(String.join(", ", names)).append(") followed by the recorded result. */\n");
+        j.append("    /** Recorded inputs (").append(String.join(", ", names)).append(") followed by ")
+                .append(amounts ? "the amount of the result and " : "").append("the recorded result. */\n");
         j.append("    private static final String[][] EXAMPLES = {\n");
         for (Rule.Example e : rule.examples()) {
             j.append("        {");
             for (String name : names) {
                 j.append(javaString(e.inputs().get(name))).append(", ");
+            }
+            if (amounts) {
+                j.append(javaString(e.amount())).append(", ");
             }
             j.append(javaString(e.result())).append("},\n");
         }
@@ -129,32 +156,36 @@ public final class CheckGenerator {
         String nameTemplate = java.util.stream.IntStream.range(0, names.size())
                 .mapToObj(i -> names.get(i) + "={" + i + "}").collect(Collectors.joining(", "));
         j.append("    @ParameterizedTest(name = ").append(javaString((nameTemplate.isEmpty() ? "no inputs" : nameTemplate)
-                + " gives {" + names.size() + "}")).append(")\n");
+                + " gives {" + (names.size() + (amounts ? 1 : 0)) + "}")).append(")\n");
         j.append("    @MethodSource(\"examples\")\n");
         j.append("    @DisplayName(\"gives the recorded result\")\n");
         j.append("    void givesRecordedResult(");
-        for (String name : names) {
-            j.append("String ").append(name).append(", ");
+        for (String id : ids) {
+            j.append("String ").append(id).append(", ");
         }
-        j.append("String recordedResult) {\n");
-        j.append("        assertEquals(recordedResult, outcome(").append(String.join(", ", names)).append("));\n");
+        j.append(amounts ? "String recordedAmount, String recordedResult) {\n" : "String recordedResult) {\n");
+        j.append("        assertEquals(recordedResult, outcome(").append(String.join(", ", ids)).append("));\n");
+        if (amounts) {
+            j.append("        assertEquals(recordedAmount, amount(").append(String.join(", ", ids)).append("));\n");
+        }
         j.append("    }\n");
 
+        String value = amounts ? "amount" : "outcome"; // what the numeric properties are about
         Rule.Properties p = rule.properties();
         if (p.scale() != null) {
-            propertyTest(j, "every numeric result has exactly " + p.scale() + " decimal places", "scale", rowArgs,
+            propertyTest(j, value, "every numeric result has exactly " + p.scale() + " decimal places", "scale", rowArgs,
                     "result.scale() == " + p.scale());
         }
         if (!p.minimum().isEmpty()) {
-            propertyTest(j, "no result is below " + p.minimum(), "minimum", rowArgs,
+            propertyTest(j, value, "no result is below " + p.minimum(), "minimum", rowArgs,
                     "result.compareTo(new BigDecimal(" + javaString(p.minimum()) + ")) >= 0");
         }
         if (!p.maximum().isEmpty()) {
-            propertyTest(j, "no result is above " + p.maximum(), "maximum", rowArgs,
+            propertyTest(j, value, "no result is above " + p.maximum(), "maximum", rowArgs,
                     "result.compareTo(new BigDecimal(" + javaString(p.maximum()) + ")) <= 0");
         }
         if (p.neverNegative()) {
-            propertyTest(j, "no result is negative", "neverNegative", rowArgs, "result.signum() >= 0");
+            propertyTest(j, value, "no result is negative", "neverNegative", rowArgs, "result.signum() >= 0");
         }
         if (!p.neverDecreasesIn().isEmpty()) {
             int column = names.indexOf(p.neverDecreasesIn());
@@ -167,11 +198,11 @@ public final class CheckGenerator {
                             Map<String, TreeMap<BigDecimal, BigDecimal>> groups = new LinkedHashMap<>();
                             for (String[] row : EXAMPLES) {
                                 BigDecimal x = number(row[column]);
-                                BigDecimal result = number(outcome(%s));
+                                BigDecimal result = number(%s(%s));
                                 if (x == null || result == null) {
                                     continue;
                                 }
-                                List<String> others = new ArrayList<>(Arrays.asList(row).subList(0, row.length - 1));
+                                List<String> others = new ArrayList<>(Arrays.asList(row).subList(0, %s));
                                 others.remove(column);
                                 groups.computeIfAbsent(others.toString(), k -> new TreeMap<>()).putIfAbsent(x, result);
                             }
@@ -188,7 +219,7 @@ public final class CheckGenerator {
                             }
                         }
                     """.formatted(javaString("raising only " + p.neverDecreasesIn() + " never lowers the result"), column,
-                    rowArgs, javaString(p.neverDecreasesIn() + " ")));
+                    value, rowArgs, amounts ? "row.length - 2" : "row.length - 1", javaString(p.neverDecreasesIn() + " ")));
         }
         if (!p.rounding().isEmpty()) {
             j.append("\n    // Rounding mode ").append(p.rounding())
@@ -198,15 +229,32 @@ public final class CheckGenerator {
 
         j.append("\n    /** Calls the method and returns its result as text, the same way RuleKeeper recorded it. */\n");
         j.append("    private static String outcome(");
-        j.append(names.stream().map(n -> "String " + n).collect(Collectors.joining(", ")));
+        String parameters = ids.stream().map(n -> "String " + n).collect(Collectors.joining(", "));
+        j.append(parameters);
         j.append(") {\n");
         j.append("        try {\n");
-        j.append("            return format(").append(call).append(");\n");
+        if (returned == null) {
+            j.append("            return format(").append(call).append(");\n");
+        } else {
+            j.append("            ").append(returned.type()).append(" result = ").append(call).append(";\n");
+            j.append("            return result == null ? \"null\" : format(result.").append(returned.show()).append("());\n");
+        }
         j.append("        } catch (Throwable thrown) {\n");
         j.append("            return \"throws \" + thrown.getClass().getSimpleName()\n");
         j.append("                    + (thrown.getMessage() == null ? \"\" : \": \" + thrown.getMessage());\n");
         j.append("        }\n");
         j.append("    }\n\n");
+        if (amounts) {
+            j.append("    /** The amount of the result as a number, or \"\" if there is no result. */\n");
+            j.append("    private static String amount(").append(parameters).append(") {\n");
+            j.append("        try {\n");
+            j.append("            ").append(returned.type()).append(" result = ").append(call).append(";\n");
+            j.append("            return result == null ? \"\" : format(result.").append(returned.amount()).append("());\n");
+            j.append("        } catch (Throwable thrown) {\n");
+            j.append("            return \"\";\n");
+            j.append("        }\n");
+            j.append("    }\n\n");
+        }
         j.append("""
                     private static String format(Object value) {
                         if (value == null) {
@@ -224,28 +272,71 @@ public final class CheckGenerator {
                     }
 
                     private static String describe(String[] row) {
-                        return Arrays.toString(Arrays.copyOf(row, row.length - 1));
+                        return Arrays.toString(Arrays.copyOf(row, %INPUTS%));
                     }
                 }
-                """);
+                """.replace("%INPUTS%", amounts ? "row.length - 2" : "row.length - 1"));
         String path = (pkg.isEmpty() ? "" : pkg.replace('.', '/') + "/") + className + ".java";
         return new Generated(path, j.toString(), null);
     }
 
-    private static void propertyTest(StringBuilder j, String description, String name, String rowArgs, String condition) {
+    private static void propertyTest(StringBuilder j, String value, String description, String name, String rowArgs, String condition) {
         j.append("""
 
                     @Test
                     @DisplayName(%s)
                     void %s() {
                         for (String[] row : EXAMPLES) {
-                            BigDecimal result = number(outcome(%s));
+                            BigDecimal result = number(%s(%s));
                             if (result != null) {
                                 assertTrue(%s, %s + describe(row) + " gives " + result.toPlainString());
                             }
                         }
                     }
-                """.formatted(javaString(description), name, rowArgs, condition, javaString("inputs ")));
+                """.formatted(javaString(description), name, value, rowArgs, condition, javaString("inputs ")));
+    }
+
+    /** A type the check cannot make from text. The message is the type's name. */
+    private static final class NoConversion extends Exception {
+
+        private static final long serialVersionUID = 1L;
+
+        NoConversion(String type) {
+            super(type);
+        }
+    }
+
+    /** Java expression building an input from the String variables that hold its plain values. */
+    private static String build(TypesFile.Shape shape, Map<String, String> variables) throws NoConversion {
+        if (shape instanceof TypesFile.Leaf leaf) {
+            String variable = variables.get(leaf.key());
+            String conversion = leaf.simpleType().equals("String") && leaf.values() != null ? variable
+                    : conversion(leaf.simpleType(), variable);
+            if (conversion == null) {
+                throw new NoConversion(leaf.simpleType());
+            }
+            return conversion;
+        }
+        TypesFile.Built built = (TypesFile.Built) shape;
+        List<String> parts = new ArrayList<>();
+        for (TypesFile.Shape part : built.parts()) {
+            parts.add(build(part, variables));
+        }
+        TypesFile.ValueType type = built.type();
+        return (type.factory().isEmpty() ? "new " + type.type() : type.type() + "." + type.factory()) + "(" + String.join(", ", parts) + ")";
+    }
+
+    /** Java variable names for the input columns: {@code price.amount} becomes {@code price_amount}. */
+    private static Map<String, String> variables(List<String> names) {
+        Map<String, String> variables = new LinkedHashMap<>();
+        for (String name : names) {
+            String id = name.equals(TypesFile.RECEIVER) ? "this_" : name.replace('.', '_');
+            while (variables.containsValue(id) || !id.equals(name) && names.contains(id)) {
+                id += "_";
+            }
+            variables.put(name, id);
+        }
+        return variables;
     }
 
     /** Java expression turning the String variable {@code name} into a value of the parameter type. */
@@ -261,6 +352,7 @@ public final class CheckGenerator {
             case "Double" -> nullable(name, "Double.valueOf(" + name + ")");
             case "Boolean" -> nullable(name, "Boolean.valueOf(" + name + ")");
             case "LocalDate" -> "LocalDate.parse(" + name + ")";
+            case "RoundingMode" -> "java.math.RoundingMode.valueOf(" + name + ")";
             default -> null;
         };
     }

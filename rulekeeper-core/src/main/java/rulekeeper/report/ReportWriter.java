@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 
 import rulekeeper.sample.BehaviorDiff;
 import rulekeeper.sample.ExampleTable;
+import rulekeeper.sample.ValueTypes;
 import rulekeeper.scan.MethodFinding;
 
 /** Writes scan and sampling results as a readable report, machine-readable JSON, and example files. */
@@ -18,6 +19,12 @@ public final class ReportWriter {
 
     /** Writes {@code findings.json} and {@code report.md}; when tables are given, also {@code examples/}. */
     public static void write(Path out, List<MethodFinding> findings, List<ExampleTable> tables) throws IOException {
+        write(out, findings, tables, List.of());
+    }
+
+    /** @param types what became of each declared type; empty if the project declares none */
+    public static void write(Path out, List<MethodFinding> findings, List<ExampleTable> tables,
+                             List<ValueTypes.Status> types) throws IOException {
         Files.createDirectories(out);
         Files.writeString(out.resolve("findings.json"), json(findings), StandardCharsets.UTF_8);
         if (tables != null) {
@@ -31,10 +38,14 @@ public final class ReportWriter {
                 }
             }
         }
-        Files.writeString(out.resolve("report.md"), markdown(findings, tables), StandardCharsets.UTF_8);
+        Files.writeString(out.resolve("report.md"), markdown(findings, tables, types), StandardCharsets.UTF_8);
     }
 
     public static String markdown(List<MethodFinding> findings, List<ExampleTable> tables) {
+        return markdown(findings, tables, List.of());
+    }
+
+    public static String markdown(List<MethodFinding> findings, List<ExampleTable> tables, List<ValueTypes.Status> types) {
         StringBuilder md = new StringBuilder();
         md.append("# RuleKeeper scan report\n\n");
         Map<MethodFinding.Category, Long> byCategory = new TreeMap<>(findings.stream()
@@ -52,6 +63,21 @@ public final class ReportWriter {
                 .append(" | Touches state, storage, network or console; never run automatically |\n");
         md.append("| Nondeterministic | ").append(byCategory.getOrDefault(MethodFinding.Category.NONDETERMINISTIC, 0L))
                 .append(" | Depends on the clock or randomness; results would change between runs |\n\n");
+
+        if (!types.isEmpty()) {
+            md.append("Of the sampled methods, **").append(tables.stream().filter(ExampleTable::varied).count())
+                    .append("** gave at least two different results that are not errors. The others ran, but their examples say little about a rule.\n\n");
+            md.append("## Declared types\n\n| Type | Built with | Used? | Vouched for by |\n| --- | --- | --- | --- |\n");
+            for (ValueTypes.Status t : types) {
+                md.append("| `").append(t.type().type()).append("` | `").append(t.type().signature()).append("` | ")
+                        .append(t.refusal() == null ? "yes" : "no: " + escape(t.refusal())).append(" | ")
+                        .append(t.vouchedBy().isEmpty() ? "nobody needed" : escape(t.vouchedBy().stream()
+                                .map(v -> v.by() + " on " + v.at() + " for " + v.code() + ": " + v.reason()).collect(Collectors.joining("; "))))
+                        .append(" |\n");
+            }
+            md.append("\nRuleKeeper follows the code that builds and shows each type and refuses it if that code has side effects. "
+                    + "Code a person vouched for was not checked by RuleKeeper.\n\n");
+        }
 
         List<MethodFinding> warned = findings.stream().filter(f -> !f.warnings().isEmpty()).toList();
         if (!warned.isEmpty()) {
@@ -90,15 +116,20 @@ public final class ReportWriter {
                 }
                 md.append("\n### `").append(t.finding().displayClassName()).append('.').append(t.finding().methodName())
                         .append("` examples (draft, not yet approved)\n\n");
+                t.notes().forEach(n -> md.append("- Note: ").append(escape(n)).append('\n'));
+                if (!t.notes().isEmpty()) {
+                    md.append('\n');
+                }
+                boolean amounts = !t.amounts().isEmpty();
                 md.append('|');
                 t.headers().forEach(h -> md.append(' ').append(h).append(" |"));
-                md.append("\n|");
+                md.append(amounts ? " " + BehaviorDiff.AMOUNT + " |\n|" : "\n|");
                 t.headers().forEach(h -> md.append(" --- |"));
-                md.append('\n');
-                for (List<String> row : t.rows()) {
+                md.append(amounts ? " --- |\n" : "\n");
+                for (int r = 0; r < t.rows().size(); r++) {
                     md.append('|');
-                    row.forEach(cell -> md.append(' ').append(escape(cell)).append(" |"));
-                    md.append('\n');
+                    t.rows().get(r).forEach(cell -> md.append(' ').append(escape(cell)).append(" |"));
+                    md.append(amounts ? " " + escape(t.amounts().get(r)) + " |\n" : "\n");
                 }
             }
         }
@@ -130,9 +161,11 @@ public final class ReportWriter {
 
     static String tsv(ExampleTable table) {
         StringBuilder out = new StringBuilder("# ").append(table.finding().id()).append('\n');
-        out.append(String.join("\t", table.headers())).append('\n');
-        for (List<String> row : table.rows()) {
-            out.append(row.stream().map(ReportWriter::cell).collect(Collectors.joining("\t"))).append('\n');
+        boolean amounts = !table.amounts().isEmpty();
+        out.append(String.join("\t", table.headers())).append(amounts ? "\t" + BehaviorDiff.AMOUNT + "\n" : "\n");
+        for (int r = 0; r < table.rows().size(); r++) {
+            out.append(table.rows().get(r).stream().map(ReportWriter::cell).collect(Collectors.joining("\t")))
+                    .append(amounts ? "\t" + cell(table.amounts().get(r)) + "\n" : "\n");
         }
         return out.toString();
     }
@@ -149,7 +182,8 @@ public final class ReportWriter {
         y.append("  signals: [").append(f.moneySignals().stream().map(ReportWriter::quote).collect(Collectors.joining(", "))).append("]\n");
         y.append("examples:\n");
         int params = table.headers().size() - 1;
-        for (List<String> row : table.rows()) {
+        for (int r = 0; r < table.rows().size(); r++) {
+            List<String> row = table.rows().get(r);
             y.append("  - inputs: {");
             for (int i = 0; i < params; i++) {
                 if (i > 0) {
@@ -158,6 +192,9 @@ public final class ReportWriter {
                 y.append(table.headers().get(i)).append(": ").append(quote(row.get(i)));
             }
             y.append("}\n    result: ").append(quote(row.get(params))).append('\n');
+            if (!table.amounts().isEmpty() && !table.amounts().get(r).isEmpty()) {
+                y.append("    amount: ").append(quote(table.amounts().get(r))).append('\n');
+            }
         }
         return y.toString();
     }

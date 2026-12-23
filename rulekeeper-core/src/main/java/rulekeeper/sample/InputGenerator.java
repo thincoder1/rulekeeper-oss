@@ -41,6 +41,20 @@ public final class InputGenerator {
             LocalDate.of(2024, 2, 28), LocalDate.of(2024, 2, 29), LocalDate.of(2024, 3, 1),
             LocalDate.of(2024, 12, 31), LocalDate.of(2025, 1, 1), LocalDate.of(2025, 6, 30));
 
+    /**
+     * One input column.
+     *
+     * @param name   column name; its last part gives hints ("rate", "months", ...)
+     * @param values values to try as text, or null for the usual boundary values
+     * @param tie    columns with the same tie usually move together, or null
+     */
+    public record Input(String name, Class<?> type, List<String> values, String tie) {
+    }
+
+    /** Generated rows, and how many boundary rows did not fit under the limit. */
+    public record Cases(List<List<Object>> rows, int dropped) {
+    }
+
     /** Returns true if every parameter has a type this generator can produce values for. */
     public static boolean supports(List<Class<?>> parameterTypes) {
         return unsupported(parameterTypes) == null;
@@ -67,54 +81,121 @@ public final class InputGenerator {
      */
     public static List<List<Object>> cases(List<MethodFinding.Param> params, List<Class<?>> types,
                                            List<String> extraDecimals, int maxCases) {
-        if (params.isEmpty()) {
-            return List.of(List.of());
+        List<Input> inputs = new ArrayList<>();
+        for (int i = 0; i < params.size(); i++) {
+            inputs.add(new Input(params.get(i).name(), types.get(i), null, null));
+        }
+        return cases(inputs, extraDecimals, maxCases).rows();
+    }
+
+    /**
+     * Generates up to {@code maxCases} input rows. Tied columns (such as the currency of two amounts) get the same
+     * value in every row, except for one extra row per tied column where only that one differs.
+     */
+    public static Cases cases(List<Input> inputs, List<String> extraDecimals, int maxCases) {
+        if (inputs.isEmpty()) {
+            return new Cases(List.of(List.of()), 0);
         }
         List<List<Object>> candidates = new ArrayList<>();
         List<Object> typical = new ArrayList<>();
-        for (int i = 0; i < params.size(); i++) {
-            List<Object> values = valuesFor(params.get(i).name(), types.get(i), extraDecimals);
+        Map<String, List<Integer>> columnsThatMoveTogether = new LinkedHashMap<>();
+        for (int i = 0; i < inputs.size(); i++) {
+            Input input = inputs.get(i);
+            String hint = input.name().substring(input.name().lastIndexOf('.') + 1);
+            List<Object> values;
+            if (input.values() == null) {
+                values = valuesFor(hint, input.type(), extraDecimals);
+                typical.add(typicalFor(hint, input.type(), values));
+            } else {
+                values = input.values().stream().map(v -> parse(v, input.type())).toList();
+                typical.add(values.get(0));
+            }
             candidates.add(values);
-            typical.add(typicalFor(params.get(i).name(), types.get(i), values));
+            columnsThatMoveTogether.computeIfAbsent(input.tie() == null ? "#" + i : input.tie(), k -> new ArrayList<>()).add(i);
         }
+        List<List<Integer>> groups = List.copyOf(columnsThatMoveTogether.values());
 
         Map<String, List<Object>> rows = new LinkedHashMap<>();
         addRow(rows, typical);
-        for (int i = 0; i < params.size(); i++) {
-            for (Object value : candidates.get(i)) {
+        for (List<Integer> group : groups) {
+            for (Object value : candidates.get(group.get(0))) {
                 List<Object> row = new ArrayList<>(typical);
-                row.set(i, value);
+                group.forEach(i -> row.set(i, value));
                 addRow(rows, row);
+            }
+            if (group.size() > 1 && candidates.get(group.get(0)).size() > 1) {
+                for (int i : group) {
+                    List<Object> row = new ArrayList<>(typical);
+                    row.set(i, candidates.get(i).get(1));
+                    addRow(rows, row);
+                }
             }
         }
 
         long total = 1;
-        for (List<Object> values : candidates) {
-            total = Math.multiplyExact(total, values.size());
+        for (List<Integer> group : groups) {
+            total = Math.multiplyExact(total, candidates.get(group.get(0)).size());
         }
         int remaining = maxCases - rows.size();
         if (remaining > 0 && total > rows.size()) {
             long step = Math.max(1, total / remaining);
             for (long index = step / 2; index < total && rows.size() < maxCases; index += step) {
-                addRow(rows, combination(candidates, index));
+                addRow(rows, combination(candidates, groups, index));
             }
         }
         List<List<Object>> result = new ArrayList<>(rows.values());
-        return result.size() > maxCases ? result.subList(0, maxCases) : result;
+        return result.size() > maxCases ? new Cases(result.subList(0, maxCases), result.size() - maxCases) : new Cases(result, 0);
     }
 
     private static void addRow(Map<String, List<Object>> rows, List<Object> row) {
         rows.putIfAbsent(row.toString(), List.copyOf(row));
     }
 
-    private static List<Object> combination(List<List<Object>> candidates, long index) {
-        List<Object> row = new ArrayList<>();
+    private static List<Object> combination(List<List<Object>> candidates, List<List<Integer>> groups, long index) {
+        Object[] row = new Object[candidates.size()];
         long rest = index;
-        for (List<Object> values : candidates) {
-            row.add(values.get((int) (rest % values.size())));
+        for (List<Integer> group : groups) {
+            List<Object> values = candidates.get(group.get(0));
+            Object value = values.get((int) (rest % values.size()));
+            group.forEach(i -> row[i] = value);
             rest /= values.size();
         }
-        return row;
+        return List.of(row);
+    }
+
+    /** Whether a value of this type can be written in a types file. */
+    static boolean canParse(Class<?> type) {
+        return type == String.class || unsupported(List.of(type)) == null;
+    }
+
+    /** A value written in a types file, as an object of the given type. */
+    static Object parse(String text, Class<?> type) {
+        try {
+            if (type == String.class) {
+                return text;
+            } else if (type == BigDecimal.class) {
+                return new BigDecimal(text);
+            } else if (type == int.class || type == Integer.class) {
+                return Integer.valueOf(text);
+            } else if (type == long.class || type == Long.class) {
+                return Long.valueOf(text);
+            } else if (type == double.class || type == Double.class) {
+                return Double.valueOf(text);
+            } else if (type == LocalDate.class) {
+                return LocalDate.parse(text);
+            } else if ((type == boolean.class || type == Boolean.class) && (text.equals("true") || text.equals("false"))) {
+                return Boolean.valueOf(text);
+            } else if (type.isEnum()) {
+                for (Object constant : type.getEnumConstants()) {
+                    if (((Enum<?>) constant).name().equals(text)) {
+                        return constant;
+                    }
+                }
+            }
+        } catch (NumberFormatException | java.time.format.DateTimeParseException e) {
+            // reported below in plain words
+        }
+        throw new IllegalArgumentException("\"" + text + "\" is not a " + type.getSimpleName());
     }
 
     static List<Object> valuesFor(String name, Class<?> type, List<String> extraDecimals) {

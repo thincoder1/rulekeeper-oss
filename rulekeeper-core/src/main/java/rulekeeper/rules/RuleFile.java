@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
+import rulekeeper.types.YamlValues;
+
 /**
  * Reads and writes rule files.
  *
@@ -98,6 +100,9 @@ public final class RuleFile {
                 y.append(in.getKey()).append(": ").append(quote(in.getValue()));
             }
             y.append("}\n    result: ").append(quote(e.result())).append('\n');
+            if (!e.amount().isEmpty()) {
+                y.append("    amount: ").append(quote(e.amount())).append('\n');
+            }
         }
         return y.toString();
     }
@@ -120,6 +125,7 @@ public final class RuleFile {
         private final String[] lines;
         private final String name;
         private int lineNo;
+        private final YamlValues yaml = new YamlValues(this::error);
 
         Parser(String text, String name) {
             this.lines = text.split("\r?\n", -1);
@@ -155,10 +161,10 @@ public final class RuleFile {
                     switch (key) {
                         case "id", "source", "status", "sentence" -> {
                             section = null;
-                            putOnce(top, key, scalar(rest));
+                            putOnce(top, key, yaml.scalar(rest));
                         }
                         case "decision", "proposal", "properties", "examples" -> {
-                            if (!stripComment(rest).isEmpty()) {
+                            if (!YamlValues.stripComment(rest).isEmpty()) {
                                 throw error(key + " must be followed by indented lines");
                             }
                             section = key;
@@ -176,7 +182,7 @@ public final class RuleFile {
                         int colon = trimmed.indexOf(':');
                         String key = colon < 0 ? "" : trimmed.substring(0, colon).trim();
                         if (key.equals("sources") || key.equals("rejected")) {
-                            if (proposalLists.put(key, flowList(trimmed.substring(colon + 1))) != null) {
+                            if (proposalLists.put(key, yaml.flowList(trimmed.substring(colon + 1))) != null) {
                                 throw error("\"" + key + "\" appears twice");
                             }
                         } else {
@@ -190,15 +196,21 @@ public final class RuleFile {
                             if (pendingInputs != null) {
                                 throw error("example has inputs but no result");
                             }
-                            pendingInputs = inlineMap(trimmed.substring("- inputs:".length()));
+                            pendingInputs = yaml.inlineMap(trimmed.substring("- inputs:".length()));
                         } else if (trimmed.startsWith("result:")) {
                             if (pendingInputs == null) {
                                 throw error("result without inputs");
                             }
-                            examples.add(new Rule.Example(pendingInputs, scalar(trimmed.substring("result:".length()))));
+                            examples.add(new Rule.Example(pendingInputs, yaml.scalar(trimmed.substring("result:".length()))));
                             pendingInputs = null;
+                        } else if (trimmed.startsWith("amount:")) {
+                            Rule.Example last = examples.isEmpty() || pendingInputs != null ? null : examples.remove(examples.size() - 1);
+                            if (last == null || !last.amount().isEmpty()) {
+                                throw error("amount must follow the result it belongs to");
+                            }
+                            examples.add(new Rule.Example(last.inputs(), last.result(), yaml.scalar(trimmed.substring("amount:".length()))));
                         } else {
-                            throw error("expected \"- inputs: {...}\" or \"result: ...\"");
+                            throw error("expected \"- inputs: {...}\", \"result: ...\" or \"amount: ...\"");
                         }
                     }
                     default -> throw error("unexpected line");
@@ -252,7 +264,7 @@ public final class RuleFile {
             if (!allowed.contains(key)) {
                 throw error("unknown key \"" + key + "\" (allowed: " + String.join(", ", allowed) + ")");
             }
-            putOnce(into, key, scalar(trimmed.substring(colon + 1)));
+            putOnce(into, key, yaml.scalar(trimmed.substring(colon + 1)));
         }
 
         private void putOnce(Map<String, String> into, String key, String value) {
@@ -261,155 +273,9 @@ public final class RuleFile {
             }
         }
 
-        /** A quoted string with JSON escapes, or a bare value up to an optional {@code #} comment. */
-        private String scalar(String text) {
-            String s = text.trim();
-            if (s.startsWith("\"")) {
-                int[] end = new int[1];
-                String value = unquote(s, 0, end);
-                if (!stripComment(s.substring(end[0])).isEmpty()) {
-                    throw error("unexpected text after closing quote");
-                }
-                return value;
-            }
-            return stripComment(s);
-        }
-
-        /** A list of quoted strings written as {@code ["a", "b"]}. */
-        private List<String> flowList(String text) {
-            String s = text.trim();
-            if (!s.startsWith("[")) {
-                throw error("expected a list written as [\"...\", \"...\"]");
-            }
-            List<String> values = new ArrayList<>();
-            int i = skipSpaces(s, 1);
-            if (i < s.length() && s.charAt(i) == ']') {
-                i++;
-            } else {
-                while (true) {
-                    if (i >= s.length() || s.charAt(i) != '"') {
-                        throw error("list items must be quoted");
-                    }
-                    int[] end = new int[1];
-                    values.add(unquote(s, i, end));
-                    i = skipSpaces(s, end[0]);
-                    if (i < s.length() && s.charAt(i) == ',') {
-                        i = skipSpaces(s, i + 1);
-                    } else if (i < s.length() && s.charAt(i) == ']') {
-                        i++;
-                        break;
-                    } else {
-                        throw error("expected \",\" or \"]\" in list");
-                    }
-                }
-            }
-            if (!stripComment(s.substring(i)).isEmpty()) {
-                throw error("unexpected text after list");
-            }
-            return values;
-        }
-
-        private Map<String, String> inlineMap(String text) {
-            String s = text.trim();
-            if (!s.startsWith("{")) {
-                throw error("inputs must be written as {name: \"value\", ...}");
-            }
-            Map<String, String> map = new LinkedHashMap<>();
-            int i = 1;
-            while (true) {
-                i = skipSpaces(s, i);
-                if (i < s.length() && s.charAt(i) == '}') {
-                    i++;
-                    break;
-                }
-                int colon = s.indexOf(':', i);
-                if (colon < 0) {
-                    throw error("expected \"name: value\" inside {...}");
-                }
-                String key = s.substring(i, colon).trim();
-                i = skipSpaces(s, colon + 1);
-                String value;
-                if (i < s.length() && s.charAt(i) == '"') {
-                    int[] end = new int[1];
-                    value = unquote(s, i, end);
-                    i = end[0];
-                } else {
-                    int stop = i;
-                    while (stop < s.length() && s.charAt(stop) != ',' && s.charAt(stop) != '}') {
-                        stop++;
-                    }
-                    value = s.substring(i, stop).trim();
-                    i = stop;
-                }
-                if (key.isEmpty() || map.put(key, value) != null) {
-                    throw error("input names must be present and unique");
-                }
-                i = skipSpaces(s, i);
-                if (i < s.length() && s.charAt(i) == ',') {
-                    i++;
-                } else if (i >= s.length() || s.charAt(i) != '}') {
-                    throw error("expected \",\" or \"}\" in inputs");
-                }
-            }
-            if (!stripComment(s.substring(i)).isEmpty()) {
-                throw error("unexpected text after inputs");
-            }
-            return map;
-        }
-
-        private String unquote(String s, int start, int[] end) {
-            StringBuilder out = new StringBuilder();
-            int i = start + 1;
-            while (i < s.length()) {
-                char c = s.charAt(i);
-                if (c == '"') {
-                    end[0] = i + 1;
-                    return out.toString();
-                }
-                if (c == '\\') {
-                    if (i + 1 >= s.length()) {
-                        break;
-                    }
-                    char n = s.charAt(++i);
-                    switch (n) {
-                        case '"' -> out.append('"');
-                        case '\\' -> out.append('\\');
-                        case 'n' -> out.append('\n');
-                        case 'r' -> out.append('\r');
-                        case 't' -> out.append('\t');
-                        case 'u' -> {
-                            if (i + 4 >= s.length()) {
-                                throw error("bad \\u escape");
-                            }
-                            out.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16));
-                            i += 4;
-                        }
-                        default -> throw error("unknown escape \\" + n);
-                    }
-                } else {
-                    out.append(c);
-                }
-                i++;
-            }
-            throw error("missing closing quote");
-        }
-
-        private static int skipSpaces(String s, int i) {
-            while (i < s.length() && s.charAt(i) == ' ') {
-                i++;
-            }
-            return i;
-        }
-
         private FormatException error(String message) {
             return new FormatException(name + " line " + lineNo + ": " + message);
         }
-    }
-
-    private static String stripComment(String s) {
-        int hash = s.indexOf(" #");
-        String body = s.startsWith("#") ? "" : hash >= 0 ? s.substring(0, hash) : s;
-        return body.trim();
     }
 
     private static String list(List<String> values) {

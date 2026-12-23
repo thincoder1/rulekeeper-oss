@@ -119,6 +119,14 @@ classified as pure, and RuleKeeper ran it. It ran on a throwaway object, so noth
 rule that only pure code is ever run. The scanner now treats calls to same-class methods with side effects, and to
 setters the source does not declare, as side effects.
 
+**Update, 23 December 2026.** The first gap below is now partly closed: a project can declare how its value types are
+built. Joda-Money went from 0 to 72 of 79 methods. Fineract hardly moved, because its `Money` reads the tenant's
+settings when it is built, so RuleKeeper refuses it. The work also showed two mistakes in version 0.1.0: 6 of the 61
+Fineract methods above had recorded memory addresses instead of results, and 13 of the others reached shared state or
+changed another object through a different class, so they should not have been run. The
+[benchmark update](benchmark/README.md#update-23-december-2026-declared-value-types) has the numbers and what is
+fixed.
+
 ## What this means
 
 On real banking code today, RuleKeeper's scanner is useful on its own: a short, readable list of money methods,
@@ -129,7 +137,7 @@ To run real code like Fineract's, three things are needed, in this order:
 
 1. **Inputs built from the project's own value types.** For example, "a `Money` is made with
    `Money.of(currency, amount)`", declared once per project. 66 of Joda-Money's 79 money methods did not run only
-   because they need a `Money`, `BigMoney` or `CurrencyUnit`.
+   because they need a `Money`, `BigMoney` or `CurrencyUnit`. *Built since: all 66 now run.*
 2. **A declared context.** For example, "run with a tenant whose rounding mode is half-even", so settings the
    server normally supplies become an explicit, recorded part of every example. With the first item, this would
    open up the calculation behind one of the six Fineract bugs (early-termination interest).

@@ -1,0 +1,17 @@
+# Apache Fineract's value types, for the RuleKeeper benchmark (docs/benchmark/README.md).
+types:
+  - type: "java.math.MathContext"
+    build: "new MathContext(int precision, RoundingMode roundingMode)"
+    values: {precision: ["19"], roundingMode: ["HALF_EVEN", "HALF_UP"]}   # 19 is MoneyHelper.PRECISION
+  - type: "org.apache.fineract.organisation.monetary.data.CurrencyData"
+    build: "new CurrencyData(String code, int decimalPlaces, Integer inMultiplesOf)"
+    values: {code: ["USD"], decimalPlaces: ["2", "0", "3"], inMultiplesOf: ["0", "50"]}
+    show: "getCode()"
+  - type: "org.apache.fineract.organisation.monetary.domain.MonetaryCurrency"
+    build: "new MonetaryCurrency(String code, int digitsAfterDecimal, Integer inMultiplesOf)"
+    values: {code: ["USD"], digitsAfterDecimal: ["2", "0", "3"], inMultiplesOf: ["0", "50"]}
+    show: "getCode()"
+  - type: "org.apache.fineract.organisation.monetary.domain.Money"
+    build: "of(CurrencyData currency, BigDecimal newAmount, MathContext mc)"
+    show: "toString()"
+    amount: "getAmount()"

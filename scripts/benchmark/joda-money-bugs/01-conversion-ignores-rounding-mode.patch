@@ -1,0 +1,11 @@
+--- a/org/joda/money/BigMoney.java
++++ b/org/joda/money/BigMoney.java
+@@ -1548,7 +1548,7 @@
+      * @throws ArithmeticException if the rounding fails
+      */
+     public BigMoney convertRetainScale(CurrencyUnit currency, BigDecimal conversionMultipler, RoundingMode roundingMode) {
+-        return convertedTo(currency, conversionMultipler).withScale(getScale(), roundingMode);
++        return convertedTo(currency, conversionMultipler).withScale(getScale(), RoundingMode.DOWN);
+     }
+ 
+     //-----------------------------------------------------------------------

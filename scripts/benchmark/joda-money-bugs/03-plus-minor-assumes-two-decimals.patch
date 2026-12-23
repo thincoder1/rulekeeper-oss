@@ -1,0 +1,11 @@
+--- a/org/joda/money/BigMoney.java
++++ b/org/joda/money/BigMoney.java
+@@ -951,7 +951,7 @@
+         if (amountToAdd == 0) {
+             return this;
+         }
+-        var newAmount = amount.add(BigDecimal.valueOf(amountToAdd, currency.getDecimalPlaces()));
++        var newAmount = amount.add(BigDecimal.valueOf(amountToAdd, 2));
+         return BigMoney.of(currency, newAmount);
+     }
+ 

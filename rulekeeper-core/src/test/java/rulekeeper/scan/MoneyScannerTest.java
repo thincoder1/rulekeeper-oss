@@ -91,6 +91,28 @@ class MoneyScannerTest {
     }
 
     @Test
+    void addingToABigDecimalFieldChangesNothingButAddingToAListFieldDoes() throws IOException {
+        Path root = Files.createTempDirectory("rk-scan");
+        Files.writeString(root.resolve("Total.java"), """
+                import java.math.BigDecimal;
+                import java.util.ArrayList;
+                import java.util.List;
+
+                public class Total {
+                    private final BigDecimal amount = BigDecimal.ONE;
+                    private final List<BigDecimal> parts = new ArrayList<>();
+                    public BigDecimal plus(BigDecimal more) { return amount.add(more); }
+                    public BigDecimal plusThis(BigDecimal more) { return this.amount.add(more); }
+                    public BigDecimal keep(BigDecimal more) { parts.add(more); return more; }
+                }
+                """);
+        List<MethodFinding> findings = new MoneyScanner().scan(root);
+        assertEquals(MethodFinding.Category.PURE_CALCULATION, find(findings, "plus").category());
+        assertEquals(MethodFinding.Category.PURE_CALCULATION, find(findings, "plusThis").category());
+        assertEquals(MethodFinding.Category.SIDE_EFFECTS, find(findings, "keep").category());
+    }
+
+    @Test
     void harvestsDecimalLiteralsIncludingConstants() throws IOException {
         List<String> literals = find(scanFixture(), "pure").decimalLiterals();
         assertTrue(literals.contains("-5.00"), "constant field value: " + literals);

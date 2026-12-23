@@ -34,9 +34,12 @@ import rulekeeper.rules.RuleValidator;
 import rulekeeper.sample.BehaviorDiff;
 import rulekeeper.sample.BehaviorSampler;
 import rulekeeper.sample.ExampleTable;
+import rulekeeper.sample.ValueTypes;
+import rulekeeper.scan.CallTracer;
 import rulekeeper.scan.MethodFinding;
 import rulekeeper.scan.MethodSource;
 import rulekeeper.scan.MoneyScanner;
+import rulekeeper.types.TypesFile;
 
 /**
  * Command-line entry point. {@link #usage()} lists every command with its options; {@code --help} prints it.
@@ -104,22 +107,56 @@ public final class Main {
         int maxCases = Integer.parseInt(options.getOrDefault("--max-cases", "60"));
 
         List<MethodFinding> findings = new MoneyScanner().scan(src);
-        List<ExampleTable> tables = sampleAll(findings, classes, maxCases);
-        ReportWriter.write(out, findings, tables);
+        List<ValueTypes.Status> types = new ArrayList<>();
+        List<ExampleTable> tables = sampleAll(findings, classes, maxCases, options, types);
+        ReportWriter.write(out, findings, tables, types);
         long sampled = tables.stream().filter(ExampleTable::sampled).count();
         long rows = tables.stream().mapToLong(t -> t.rows().size()).sum();
         System.out.printf("Found %d money methods; sampled %d with %d recorded examples. Report: %s%n",
                 findings.size(), sampled, rows, out.resolve("report.md"));
+        printRefusedTypes(types);
         return 0;
     }
 
-    private static List<ExampleTable> sampleAll(List<MethodFinding> findings, String classes, int maxCases) throws Exception {
+    /** @param statuses receives what became of each declared type */
+    private static List<ExampleTable> sampleAll(List<MethodFinding> findings, String classes, int maxCases,
+                                                Map<String, String> options, List<ValueTypes.Status> statuses) throws Exception {
         List<URL> urls = new ArrayList<>();
         for (String entry : classes.split(File.pathSeparator)) {
             urls.add(Path.of(entry).toUri().toURL());
         }
+        TypesFile file = typesFile(options);
+        if (file == TypesFile.NONE && options.containsKey("--follow-src")) {
+            throw new IllegalArgumentException("--follow-src is only used together with --types");
+        }
         try (URLClassLoader loader = new URLClassLoader(urls.toArray(URL[]::new), Main.class.getClassLoader())) {
-            return new BehaviorSampler(loader, maxCases).sampleAll(findings);
+            ValueTypes types = ValueTypes.NONE;
+            if (file != TypesFile.NONE) {
+                List<Path> sources = new ArrayList<>(List.of(required(options, "--src")));
+                if (options.containsKey("--follow-src")) {
+                    for (String entry : options.get("--follow-src").split(File.pathSeparator)) {
+                        if (!Files.isDirectory(Path.of(entry))) {
+                            throw new IllegalArgumentException("Not found: " + entry);
+                        }
+                        sources.add(Path.of(entry));
+                    }
+                }
+                types = new ValueTypes(file, loader, new CallTracer(sources, classes, ValueTypes.binaryNames(file, loader)));
+                statuses.addAll(types.statuses());
+            }
+            return new BehaviorSampler(loader, maxCases, types).sampleAll(findings);
+        }
+    }
+
+    private static TypesFile typesFile(Map<String, String> options) throws Exception {
+        return options.containsKey("--types") ? TypesFile.read(required(options, "--types")) : TypesFile.NONE;
+    }
+
+    private static void printRefusedTypes(List<ValueTypes.Status> types) {
+        List<ValueTypes.Status> refused = types.stream().filter(t -> t.refusal() != null).toList();
+        if (!refused.isEmpty()) {
+            System.out.println("\nDeclared types that cannot be used:");
+            refused.forEach(t -> System.out.println("  - " + t.type().type() + ": " + t.refusal()));
         }
     }
 
@@ -131,10 +168,12 @@ public final class Main {
         }
         Path rulesDir = required(options, "--rules", false);
         int maxCases = Integer.parseInt(options.getOrDefault("--max-cases", "60"));
-        List<ExampleTable> tables = sampleAll(new MoneyScanner().scan(src), classes, maxCases);
+        List<ValueTypes.Status> types = new ArrayList<>();
+        List<ExampleTable> tables = sampleAll(new MoneyScanner().scan(src), classes, maxCases, options, types);
         RuleDrafter.Result r = RuleDrafter.draft(rulesDir, tables);
         System.out.printf("Rules in %s: %d new drafts, %d drafts refreshed, %d decided rules left as they are.%n",
                 rulesDir, r.created().size(), r.refreshed().size(), r.decidedUntouched().size());
+        printRefusedTypes(types);
         if (!r.notSampled().isEmpty()) {
             System.out.println("\nNo rule drafted (method not run):");
             r.notSampled().forEach(line -> System.out.println("  - " + line));
@@ -154,6 +193,7 @@ public final class Main {
         for (MethodFinding f : new MoneyScanner().scan(src)) {
             byId.put(f.id(), f);
         }
+        TypesFile types = typesFile(options);
         Map<Path, Rule> rules = RuleFile.readAll(rulesDir);
         List<String> invalid = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
@@ -165,7 +205,7 @@ public final class Main {
             Rule rule = entry.getValue();
             String fileName = entry.getKey().getFileName().toString();
             MethodFinding finding = byId.get(rule.id());
-            List<String> problems = RuleValidator.validate(rule, finding);
+            List<String> problems = RuleValidator.validate(rule, finding, types);
             if (!problems.isEmpty()) {
                 if (rule.status() == Rule.Status.DRAFT) {
                     skipped.add(rule.id() + ": draft (also: " + String.join("; ", problems) + ")");
@@ -174,7 +214,7 @@ public final class Main {
                 }
                 continue;
             }
-            CheckGenerator.Generated g = CheckGenerator.generate(rule, fileName, finding);
+            CheckGenerator.Generated g = CheckGenerator.generate(rule, fileName, finding, types);
             if (!g.generated()) {
                 skipped.add(rule.id() + ": " + g.skipReason());
                 continue;
@@ -311,7 +351,8 @@ public final class Main {
         Path reports = options.containsKey("--test-reports") ? required(options, "--test-reports") : null;
         Path pit = options.containsKey("--pit-report") ? required(options, "--pit-report") : null;
         Evidence.Inputs in = new Evidence.Inputs(src, rulesDir, checks, reports, pit, options.getOrDefault("--commit", ""),
-                options.getOrDefault("--date", LocalDate.now().toString()));
+                options.getOrDefault("--date", LocalDate.now().toString()),
+                options.containsKey("--types") ? required(options, "--types") : null);
         Map<String, Object> evidence = Evidence.build(in);
         byte[] json = Json.write(evidence).getBytes(StandardCharsets.UTF_8);
         Files.createDirectories(out);
@@ -350,7 +391,8 @@ public final class Main {
         Path src = options.containsKey("--src") ? required(options, "--src") : null;
         Path checks = options.containsKey("--checks") ? required(options, "--checks") : null;
         EvidenceVerifier.Result r = EvidenceVerifier.verify(Files.readAllBytes(evidence), Files.readString(signature),
-                Files.readString(publicKey), src, rulesDir, checks);
+                Files.readString(publicKey), src, rulesDir, checks,
+                options.containsKey("--types") ? required(options, "--types") : null);
         System.out.println("Signature: " + r.signature().message()
                 + (r.signature().valid() ? " (key " + r.signature().keyFingerprint() + ")" : ""));
         if (rulesDir == null) {
@@ -374,7 +416,7 @@ public final class Main {
             throw new IllegalArgumentException("Missing --reviewer (your name, as it should appear in the rule files)");
         }
         int port = Integer.parseInt(options.getOrDefault("--port", "8765"));
-        ReviewServer server = new ReviewServer(src, rulesDir, reviewer, LocalDate.now().toString());
+        ReviewServer server = new ReviewServer(src, rulesDir, reviewer, LocalDate.now().toString(), typesFile(options));
         String address = server.start(port);
         System.out.println("Review screen for " + rulesDir + ", reviewing as " + reviewer.strip() + ":");
         System.out.println("  " + address);
@@ -459,17 +501,19 @@ public final class Main {
 
                   rulekeeper scan   --src <dir> [--out <dir>]
                   rulekeeper sample --src <dir> --classes <dir> --out <dir> [--max-cases 60]
+                             [--types <file> [--follow-src <dirs>]]
                   rulekeeper diff   --baseline <examples dir> --current <examples dir> [--out <file.md>]
                   rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60]
-                  rulekeeper checks --src <dir> --rules <dir> --out <test source dir>
+                             [--types <file> [--follow-src <dirs>]]
+                  rulekeeper checks --src <dir> --rules <dir> --out <test source dir> [--types <file>]
                   rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [proposer options]
-                  rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765]
+                  rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765] [--types <file>]
                   rulekeeper keygen --out <folder>
                   rulekeeper evidence --src <dir> --rules <dir> --checks <test source dir> --out <folder>
                              [--test-reports <dir>] [--pit-report <mutations.xml>] [--commit <id>]
-                             [--private-key <file> | --private-key-env <VARIABLE>]
+                             [--private-key <file> | --private-key-env <VARIABLE>] [--types <file>]
                   rulekeeper verify-evidence --evidence <evidence.json> --public-key <file> [--signature <file>]
-                             [--rules <dir> --src <dir> --checks <dir>]
+                             [--rules <dir> --src <dir> --checks <dir>] [--types <file>]
                   rulekeeper mutation-targets --src <dir> --rules <dir> [--diff <unified diff>]
                   rulekeeper mutation --src <dir> --rules <dir> --pit-report <mutations.xml> [--diff <unified diff>] [--out <file.md>]
 
@@ -485,6 +529,9 @@ public final class Main {
                 keygen  writes an Ed25519 key pair for signing evidence
                 evidence  writes evidence.json (signed if a key is given) and a readable evidence.md for auditors
                 verify-evidence  checks the signature and that files still match; exits 5 if not verified
+                --types names a file that says how the project's own value types (such as Money) are built, so that
+                        methods using them can run; the code that builds them is checked first and refused if it has
+                        side effects. --follow-src lists other source folders (other modules) to follow that code into
                 mutation-targets  prints the classes PIT should mutate: rule-covered methods the diff touches
                 mutation  reads PIT's report; exits 4 if a touched rule-covered method has checks that notice no change
                 """;
