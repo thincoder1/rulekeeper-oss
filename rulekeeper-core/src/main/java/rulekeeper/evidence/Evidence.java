@@ -62,7 +62,8 @@ public final class Evidence {
 
     static final List<String> LIMITS = List.of(
             "A check proves only the recorded examples and the stated properties. Behavior between examples is not proven.",
-            "Only methods classified as pure calculations are run. Methods with side effects or that depend on the clock or randomness are listed under notCovered and are not checked.",
+            "Only methods classified as pure calculations are run to record examples. Methods with side effects or that depend on the clock or randomness are listed under notCovered and are not checked.",
+            "Before examples are recorded, RuleKeeper follows the method through the project's classes to look for side effects. Generated checks are ordinary tests and do not repeat this.",
             "A rule marked unknown locks current behavior without claiming it is correct.",
             "AI proposals are guesses and decide nothing; only a person's decision (status and decision fields) counts.",
             "Reviewer names are self-declared in the review screen. The commit history and pull request reviews identify who changed a rule file.",
@@ -406,7 +407,7 @@ public final class Evidence {
 
     private static String version() {
         String v = Evidence.class.getPackage().getImplementationVersion();
-        return v == null ? "0.1.0" : v;
+        return v == null ? "(version unknown: not run from its jar)" : v;
     }
 
     private static String blank(Object o, String otherwise) {

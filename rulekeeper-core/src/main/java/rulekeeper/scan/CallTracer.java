@@ -68,7 +68,7 @@ import com.sun.source.util.Trees;
  *
  * <p>It errs on the side of refusing: anything it cannot follow is reported as {@link Kind#UNSEEN}, never assumed safe.
  */
-public final class CallTracer {
+public final class CallTracer implements AutoCloseable {
 
     /** What kind of problem was found, which decides whether a person may vouch for it. */
     public enum Kind {
@@ -197,6 +197,8 @@ public final class CallTracer {
     private final Map<String, Problem> startUp = new HashMap<>();
     private final Map<String, Set<String>> startUpTouches = new HashMap<>();
     private final Set<String> inputClasses = new LinkedHashSet<>();
+    /** Shared by all files read, so that the libraries on the class path are opened once. */
+    private StandardJavaFileManager libraries;
 
     /**
      * @param sourceRoots  the project's source folders; a call into a class outside them cannot be followed
@@ -211,13 +213,29 @@ public final class CallTracer {
         index();
     }
 
+    /** Closes the libraries on the class path. */
+    @Override
+    public void close() throws IOException {
+        if (libraries != null) {
+            libraries.close();
+            libraries = null;
+        }
+    }
+
     /** Whether the class's source is in the project. */
     public boolean hasSource(String binaryClass) {
         return classes.containsKey(binaryClass);
     }
 
+    /** Whether the problem is about code outside both the JDK and the source folders given: adding a folder may solve it. */
+    public boolean sourceMayBeMissing(Problem p) {
+        return p.kind() == Kind.UNSEEN && !isJdk(p.subject())
+                && classes.values().stream().noneMatch(c -> c.displayName().equals(p.subject()));
+    }
+
     /**
-     * Everything that makes a method unsafe to run, following its calls. Empty means it only calculates.
+     * Everything that makes a method unsafe to run and its result unsafe to print, following its calls. Empty means it
+     * only calculates.
      *
      * @param params simple names of the parameter types; use the name {@code <init>} for a constructor
      */
@@ -227,6 +245,18 @@ public final class CallTracer {
         Set<String> touched = new LinkedHashSet<>();
         touched.add(binaryClass);
         follow(List.of(root), found, touched);
+        // the result is printed to record it, which may call toString on anything this code made
+        Set<String> printed = new HashSet<>();
+        List<MethodRef> prints = new ArrayList<>();
+        do {
+            prints.clear();
+            for (String made : List.copyOf(touched)) {
+                if (printed.add(made)) {
+                    objectCall(made, "toString", prints);
+                }
+            }
+            follow(prints, found, touched);
+        } while (!prints.isEmpty());
         Set<String> started = new HashSet<>();
         Deque<String> todo = new ArrayDeque<>(touched);
         while (!todo.isEmpty()) {
@@ -428,7 +458,7 @@ public final class CallTracer {
         if (owner.isRecord && ref.params().isEmpty() && owner.fields.containsKey(name)) {
             return null;
         }
-        if (owner.isEnum && (name.equals("values") || name.equals("valueOf"))) {
+        if (owner.isEnum && (name.equals("values") || name.equals("valueOf") || name.equals("toString"))) {
             return null;
         }
         if (ref.params().isEmpty() && getterField(owner, name) != null) {
@@ -567,10 +597,13 @@ public final class CallTracer {
             return;
         }
         JavaCompiler compiler = compiler();
-        try (StandardJavaFileManager fm = compiler.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
-            JavacTask task = (JavacTask) compiler.getTask(null, fm, d -> { },
+        try {
+            if (libraries == null) {
+                libraries = compiler.getStandardFileManager(null, null, StandardCharsets.UTF_8);
+            }
+            JavacTask task = (JavacTask) compiler.getTask(null, libraries, d -> { },
                     List.of("-proc:none", "-implicit:none", "-classpath", classpath, "-sourcepath", "", "-XDshould-stop.ifError=FLOW"),
-                    null, fm.getJavaFileObjectsFromPaths(List.of(file)));
+                    null, libraries.getJavaFileObjectsFromPaths(List.of(file)));
             List<CompilationUnitTree> units = new ArrayList<>();
             task.parse().forEach(units::add);
             task.analyze();

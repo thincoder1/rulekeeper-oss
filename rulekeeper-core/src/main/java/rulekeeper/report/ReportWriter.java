@@ -58,7 +58,7 @@ public final class ReportWriter {
         md.append(".\n\n");
         md.append("| Category | Methods | Meaning |\n| --- | --- | --- |\n");
         md.append("| Pure calculation | ").append(byCategory.getOrDefault(MethodFinding.Category.PURE_CALCULATION, 0L))
-                .append(" | Uses only inputs and constants; safe to run on generated inputs |\n");
+                .append(" | Its own class shows only inputs and constants; run only if everything it calls passes the same check |\n");
         md.append("| Side effects | ").append(byCategory.getOrDefault(MethodFinding.Category.SIDE_EFFECTS, 0L))
                 .append(" | Touches state, storage, network or console; never run automatically |\n");
         md.append("| Nondeterministic | ").append(byCategory.getOrDefault(MethodFinding.Category.NONDETERMINISTIC, 0L))

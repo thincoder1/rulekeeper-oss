@@ -11,7 +11,7 @@ It is being built for regulated Java teams (banks, insurers, fintechs) whose cod
 | Step | What happens | Uses AI? |
 | --- | --- | --- |
 | Scan | Parses Java source with the JDK's own parser and finds methods that handle money (BigDecimal, rounding modes, rate/fee/interest names, money in `double`) | No |
-| Classify | Marks each method as a *pure calculation*, *side effects* (repositories, clients, console, field writes) or *nondeterministic* (clock, randomness). Only pure methods are run (see Known limits for how far this check looks) | No |
+| Classify | Marks each method as a *pure calculation*, *side effects* (repositories, clients, console, field writes) or *nondeterministic* (clock, randomness). Only pure methods are run, after following their calls through the project's other classes | No |
 | Sample | Runs pure methods on boundary inputs: half-cent ties, sign changes, leap days, and one cent either side of every constant in the method | No |
 | Record | Writes draft example tables (YAML for people, TSV for machines) and a Markdown report with honest coverage | No |
 | Compare | Diffs two recorded runs and lists every input whose result changed | No |
@@ -44,6 +44,8 @@ java -jar rulekeeper-core-0.1.0.jar scan --src path/to/your/src/main/java --out 
 
 Open `rulekeeper-out/report.md`: every money method found, how each is classified, and warnings. To also run the pure calculations, use `sample` and add `--classes` with your compiled classes and their libraries (see below).
 
+> The 0.1.0 jar does not have `--types` or the check that follows calls into other classes (see Known limits). Build from source to get them.
+
 ## Build and run
 
 Requirements: JDK 21 or newer, Maven 3.9 or newer.
@@ -55,7 +57,7 @@ mvn verify
 Scan and sample the demo bank:
 
 ```bash
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar sample \
   --src minibank-demo/src/main/java \
   --classes minibank-demo/target/classes \
   --out target/rulekeeper-out
@@ -63,10 +65,12 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar sample \
 
 Open `target/rulekeeper-out/report.md`. Example tables are in `target/rulekeeper-out/examples/`.
 
+**Before a method is run, its code is checked.** RuleKeeper follows its calls through every class of the project. A side effect anywhere (shared state, clock, files, a changed object) means it is not run, and nobody can override that. If your code is split into modules, add the other modules' source folders with `--follow-src`; otherwise methods that call into them are not run, and the report says so.
+
 Compare two runs (exit code 1 means recorded behavior changed, which is useful in CI):
 
 ```bash
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar diff \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar diff \
   --baseline old-run/examples --current target/rulekeeper-out/examples --out behavior-diff.md
 ```
 
@@ -87,9 +91,9 @@ Run the M2 gate: the generated checks in `minibank-demo/src/test/java` must fail
 Draft a rule file for every sampled method, then generate checks from the decided ones:
 
 ```bash
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar rules \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar rules \
   --src minibank-demo/src/main/java --classes minibank-demo/target/classes --rules minibank-demo/rules
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar checks \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar checks \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
 ```
 
@@ -114,11 +118,10 @@ vouched:
 ```
 
 - Examples record the parts (`price.currency`, `price.amount`; `this.amount` for the object a method is called on), so generated checks rebuild the objects in plain Java, without RuleKeeper.
-- **Before anything is built, the code is checked.** RuleKeeper follows the factory, `show`, `amount` and every method it is about to run through all classes of the project. A side effect (shared state, clock, files, a changed object) means it is not run, and nobody can override that.
+- **Before anything is built, the code is checked.** The factory, `show` and `amount` are followed in the same way as the methods. If one has a side effect, the type is refused, and so is every method that needs it.
 - **Code it cannot follow** (a library, or code a class runs when first used) is refused unless a named person vouches for it, with a date and a reason. Reports and evidence show who vouched for what.
 - Every example gets new objects and is run twice. If an input changed, the results differ, or the result prints as a memory address, the method is listed as "run, but not recorded".
-- If your types live in another module, add its source folders with `--follow-src` on `sample` and `rules`.
-- The file is optional. An empty one (`types:`) still turns on the stricter check for every method.
+- The file is optional, and it is also where a person vouches for code when no type needs declaring (`types:` may be left empty).
 
 Optionally, have an AI model propose a sentence and properties for each draft first. Each proposer is a separate module, so `rulekeeper-core` keeps no third-party dependencies. All proposers send the same instructions and are checked the same way.
 
@@ -126,7 +129,7 @@ With Claude (`rulekeeper-ai-claude`):
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL can point at your own gateway
-java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0.jar:rulekeeper-ai-claude/target/rulekeeper-ai-claude-0.1.0.jar:rulekeeper-ai-claude/target/lib/*" \
+java -cp "rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar:rulekeeper-ai-claude/target/rulekeeper-ai-claude-0.2.0-SNAPSHOT.jar:rulekeeper-ai-claude/target/lib/*" \
   rulekeeper.cli.Main propose --src minibank-demo/src/main/java --rules minibank-demo/rules --proposer claude
 ```
 
@@ -134,7 +137,7 @@ With Gemini (`rulekeeper-ai-gemini`), using a Gemini API key from Google AI Stud
 
 ```bash
 export GOOGLE_API_KEY=...   # create one at https://aistudio.google.com/apikey
-java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0.jar:rulekeeper-ai-gemini/target/rulekeeper-ai-gemini-0.1.0.jar:rulekeeper-ai-gemini/target/lib/*" \
+java -cp "rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar:rulekeeper-ai-gemini/target/rulekeeper-ai-gemini-0.2.0-SNAPSHOT.jar:rulekeeper-ai-gemini/target/lib/*" \
   rulekeeper.cli.Main propose --src minibank-demo/src/main/java --rules minibank-demo/rules --proposer gemini
 ```
 
@@ -150,7 +153,7 @@ The demo's rules are marked `unknown` by the demo setup, not approved by a perso
 ## Review screen
 
 ```bash
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar review \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar review \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --reviewer "Your Name"
 # open http://127.0.0.1:8765/
 ```
@@ -197,16 +200,16 @@ An auditor needs to know which rules the code must follow, who decided each one,
 
 ```bash
 # once: make a key pair (Ed25519, the JDK's own implementation; no outside service)
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar keygen --out ~/rulekeeper-keys
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar keygen --out ~/rulekeeper-keys
 
 # after the build: write evidence.json, evidence.md and the signature evidence.json.sig
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar evidence \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar evidence \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --checks minibank-demo/src/test/java \
   --test-reports minibank-demo/target/surefire-reports --pit-report minibank-demo/target/pit-reports/mutations.xml \
   --commit "$(git rev-parse HEAD)" --private-key ~/rulekeeper-keys/private-key.pem --out target/evidence
 
 # the auditor: is it signed by the expected key, and do today's files still match it?
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar verify-evidence \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar verify-evidence \
   --evidence target/evidence/evidence.json --public-key public-key.pem \
   --rules minibank-demo/rules --src minibank-demo/src/main/java --checks minibank-demo/src/test/java
 ```
@@ -223,9 +226,9 @@ java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar verify-evidence \
 
 ```
 rulekeeper scan   --src <dir> [--out <dir>]
-rulekeeper sample --src <dir> --classes <dir> --out <dir> [--max-cases 60] [--types <file> [--follow-src <dirs>]]
+rulekeeper sample --src <dir> --classes <dir> --out <dir> [--max-cases 60] [--types <file>] [--follow-src <dirs>]
 rulekeeper diff   --baseline <examples dir> --current <examples dir> [--out <file.md>]
-rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60] [--types <file> [--follow-src <dirs>]]
+rulekeeper rules  --src <dir> --classes <dir> --rules <dir> [--max-cases 60] [--types <file>] [--follow-src <dirs>]
 rulekeeper checks --src <dir> --rules <dir> --out <test source dir> [--types <file>]
 rulekeeper propose --src <dir> --rules <dir> --proposer <name> [--max-examples 40] [--mode batch|sync] [--model id] [--effort high] [--pause-seconds 5]
 rulekeeper review --src <dir> --rules <dir> --reviewer <your name> [--port 8765] [--types <file>]
@@ -251,11 +254,13 @@ rulekeeper-public-key.pem  public key that checks this repository's CI evidence 
 .github/workflows/   rulekeeper.yml: build, rule checks current, planted-bug checks, mutation gate and evidence on every change
 ```
 
-## Known limits (version 0.1)
+## Known limits
 
 - Only methods whose parameters are BigDecimal, int, long, double, boolean, LocalDate, enums or a type declared in your types file are sampled. Others are listed as "not run" with the reason.
 - Instance methods are sampled only when the class has a no-argument constructor or is declared in your types file.
-- **Without a types file, side effects are looked for only in the method's own class,** by name (types ending in Repository, Client, Dao and similar; field writes; console and file I/O). A method that reaches shared state through another class can be run: in Apache Fineract this happened for 17 of 89 methods. With a types file, even an empty one, every method is followed through all classes and refused if in doubt.
+- Before a method is run, its calls are followed through every class whose source is given, and it is refused if in doubt. This has limits: a person can wrongly vouch for library code that has side effects, and calls into the JDK are judged from a fixed list.
+- **Generated checks do not repeat that check.** They are ordinary JUnit tests, so they run the method as it is that day. If a method later gains a side effect, its check runs it. Run `rules` again to see which rules belong to methods that are no longer run.
+- **Version 0.1.0 looks for side effects only in the method's own class.** A method that reaches shared state through another class can be run: in Apache Fineract this happened for 17 of 89 methods. Fixed after 0.1.0.
 - A money method is found by BigDecimal, rounding and money names in that method. One that only passes `Money` objects around is not found, and so not listed.
 - The generated amounts have at most three decimals, so a mistake that only shows on finer amounts (such as rounding twice) is missed unless you list such values.
 - Rules that span several methods or need a database are out of scope until recorded scenarios arrive in a later version.

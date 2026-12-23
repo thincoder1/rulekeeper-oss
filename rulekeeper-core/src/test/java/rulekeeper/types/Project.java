@@ -147,7 +147,14 @@ public final class Project {
     }
 
     public List<ExampleTable> sample(String typesFile) throws Exception {
-        TypesFile file = TypesFile.parse(typesFile, "rulekeeper-types.yaml");
+        return sample(TypesFile.parse(typesFile, "rulekeeper-types.yaml"));
+    }
+
+    public List<ExampleTable> sampleWithoutTypes() throws Exception {
+        return sample(TypesFile.NONE);
+    }
+
+    private List<ExampleTable> sample(TypesFile file) throws Exception {
         try (URLClassLoader loader = loader()) {
             ValueTypes types = new ValueTypes(file, loader, tracer(ValueTypes.binaryNames(file, loader).toArray(String[]::new)));
             return new BehaviorSampler(loader, 60, types).sampleAll(new MoneyScanner().scan(src));

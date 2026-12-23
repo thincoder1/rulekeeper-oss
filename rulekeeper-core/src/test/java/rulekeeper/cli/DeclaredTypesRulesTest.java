@@ -18,9 +18,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import rulekeeper.rules.Rule;
+import rulekeeper.rules.RuleDrafter;
 import rulekeeper.rules.RuleFile;
 import rulekeeper.rules.RuleValidator;
 import rulekeeper.sample.BehaviorDiff;
+import rulekeeper.sample.ExampleTable;
 import rulekeeper.scan.MethodFinding;
 import rulekeeper.scan.MoneyScanner;
 import rulekeeper.types.Project;
@@ -173,8 +175,41 @@ class DeclaredTypesRulesTest {
         Rule rule = decide(FEE, Rule.Properties.NONE);
         List<String> problems = RuleValidator.validate(rule, finding(FEE));
         assertTrue(problems.stream().anyMatch(p -> p.contains("pass the types file with --types")), problems.toString());
-        assertEquals(2, Main.run(new String[] {"sample", "--src", project.src.toString(), "--classes", project.classes.toString(),
-                "--out", dir.resolve("o").toString(), "--follow-src", project.lib.toString()}), "--follow-src alone does nothing, so it is an error");
+    }
+
+    @Test
+    void anEarlierRuleWhoseMethodIsNoLongerRunIsReported() throws Exception {
+        Rule rule = decide(FEE, Rule.Properties.NONE);
+        String text = Files.readString(rules.resolve(RuleFile.fileName(FEE)));
+        MethodFinding finding = finding(FEE);
+        RuleDrafter.Result result = RuleDrafter.draft(rules, List.of(ExampleTable.skipped(finding, "not run: Audit.log() writes a file")));
+        assertTrue(result.noLongerFound().contains(rule.id() + ": not run: Audit.log() writes a file"), result.noLongerFound().toString());
+        assertEquals(List.of(), result.notSampled(), "it is listed once");
+        assertEquals(text, Files.readString(rules.resolve(RuleFile.fileName(FEE))), "a decided rule is never changed");
+    }
+
+    @Test
+    void callsAreFollowedIntoOtherSourceFoldersWithoutATypesFile() throws Exception {
+        Project other = new Project(Files.createDirectories(dir.resolve("other"))).add("""
+                package shop;
+                import java.math.BigDecimal;
+                public class Net {
+                    public BigDecimal fee(BigDecimal amount) { return lib.Vat.net(amount); }
+                }
+                """).addLibrary("""
+                package lib;
+                public class Vat {
+                    public static java.math.BigDecimal net(java.math.BigDecimal a) { return a.movePointLeft(1); }
+                }
+                """).compile();
+        List<String> args = new ArrayList<>(List.of("sample", "--src", other.src.toString(), "--classes", other.classes.toString(),
+                "--out", dir.resolve("o").toString()));
+        assertEquals(0, Main.run(args.toArray(String[]::new)));
+        String report = Files.readString(dir.resolve("o/report.md"));
+        assertTrue(report.contains("calls Vat.net() in the library class lib.Vat (if this is your own code, add its source folder with --follow-src; otherwise a person can vouch for it in a types file)"), report);
+        args.addAll(List.of("--follow-src", other.lib.toString()));
+        assertEquals(0, Main.run(args.toArray(String[]::new)));
+        assertTrue(Files.readString(dir.resolve("o/report.md")).contains("Sampled with recorded examples: **1 of 1**"));
     }
 
     @Test

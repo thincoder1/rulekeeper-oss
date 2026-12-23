@@ -36,12 +36,14 @@ public final class RuleDrafter {
         List<String> refreshed = new ArrayList<>();
         List<String> decided = new ArrayList<>();
         List<String> notSampled = new ArrayList<>();
+        List<String> gone = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (ExampleTable table : tables) {
             String id = table.finding().id();
             seen.add(id);
             if (!table.sampled()) {
-                notSampled.add(id + ": " + table.skipReason());
+                // an earlier run may have recorded a rule for a method that is no longer run: a person must know
+                (existing.containsKey(id) ? gone : notSampled).add(id + ": " + table.skipReason());
                 continue;
             }
             String source = table.finding().sourceFile() + ":" + table.finding().line();
@@ -59,7 +61,7 @@ public final class RuleDrafter {
                 decided.add(id);
             }
         }
-        List<String> gone = existing.keySet().stream().filter(id -> !seen.contains(id)).toList();
+        existing.keySet().stream().filter(id -> !seen.contains(id)).forEach(id -> gone.add(id + ": method not found"));
         return new Result(created, refreshed, decided, notSampled, gone);
     }
 

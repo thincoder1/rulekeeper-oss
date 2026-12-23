@@ -4,7 +4,7 @@ Money methods found: **11**. Sampled with recorded examples: **7 of 11**.
 
 | Category | Methods | Meaning |
 | --- | --- | --- |
-| Pure calculation | 8 | Uses only inputs and constants; safe to run on generated inputs |
+| Pure calculation | 8 | Its own class shows only inputs and constants; run only if everything it calls passes the same check |
 | Side effects | 2 | Touches state, storage, network or console; never run automatically |
 | Nondeterministic | 1 | Depends on the clock or randomness; results would change between runs |
 

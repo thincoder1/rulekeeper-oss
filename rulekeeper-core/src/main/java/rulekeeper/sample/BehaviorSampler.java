@@ -29,11 +29,7 @@ public final class BehaviorSampler {
     private final int maxCases;
     private final ValueTypes types;
 
-    public BehaviorSampler(ClassLoader loader, int maxCases) {
-        this(loader, maxCases, ValueTypes.NONE);
-    }
-
-    /** @param types the project's declared types, so that methods using them can be run */
+    /** @param types the project's declared types, if any; it also follows every method before it is run */
     public BehaviorSampler(ClassLoader loader, int maxCases, ValueTypes types) {
         this.loader = loader;
         this.types = types;
@@ -92,11 +88,9 @@ public final class BehaviorSampler {
             }
         }
         Set<TypesFile.Vouch> vouches = new LinkedHashSet<>();
-        if (file != TypesFile.NONE) { // with a types file, every method is followed, also those with plain inputs
-            String refusal = types.refusal(finding, method, constructor, vouches);
-            if (refusal != null) {
-                return ExampleTable.skipped(finding, "not run: " + refusal);
-            }
+        String refusal = types.refusal(finding, method, constructor, vouches);
+        if (refusal != null) {
+            return ExampleTable.skipped(finding, "not run: " + refusal);
         }
         if (constructor != null) {
             try {
