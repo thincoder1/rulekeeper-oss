@@ -7,7 +7,7 @@
     <!-- Before publishing to Maven Central, change groupId to io.github.<your-github-username>. -->
     <groupId>rulekeeper</groupId>
     <artifactId>rulekeeper-parent</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <packaging>pom</packaging>
 
     <name>RuleKeeper (working name)</name>
@@ -32,6 +32,8 @@
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <junit.version>5.11.4</junit.version>
+        <!-- Fixed file dates in built jars: rebuilding a release from its tag gives a byte-identical file -->
+        <project.build.outputTimestamp>2026-12-21T00:00:00Z</project.build.outputTimestamp>
     </properties>
 
     <dependencyManagement>

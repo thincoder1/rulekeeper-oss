@@ -34,6 +34,16 @@ The `minibank-demo` module is a small bank with interest, fee and loan rules, pl
 
 See [a sample report](docs/sample-report.md) and [the diff for the leap-year bug](docs/sample-behavior-diff-leap-year.md).
 
+## Try it without building
+
+Needs only Java 21 or newer. Download `rulekeeper-core-0.1.0.jar` from the [v0.1.0 release](https://github.com/thincoder1/rulekeeper-oss/releases/tag/v0.1.0), then point it at your own code:
+
+```bash
+java -jar rulekeeper-core-0.1.0.jar scan --src path/to/your/src/main/java --out rulekeeper-out
+```
+
+Open `rulekeeper-out/report.md`: every money method found, how each is classified, and warnings. To also run the pure calculations, use `sample` and add `--classes` with your compiled classes and their libraries (see below).
+
 ## Build and run
 
 Requirements: JDK 21 or newer, Maven 3.9 or newer.
@@ -45,7 +55,7 @@ mvn verify
 Scan and sample the demo bank:
 
 ```bash
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar sample \
   --src minibank-demo/src/main/java \
   --classes minibank-demo/target/classes \
   --out target/rulekeeper-out
@@ -56,7 +66,7 @@ Open `target/rulekeeper-out/report.md`. Example tables are in `target/rulekeeper
 Compare two runs (exit code 1 means recorded behavior changed, which is useful in CI):
 
 ```bash
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar diff \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar diff \
   --baseline old-run/examples --current target/rulekeeper-out/examples --out behavior-diff.md
 ```
 
@@ -77,9 +87,9 @@ Run the M2 gate: the generated checks in `minibank-demo/src/test/java` must fail
 Draft a rule file for every sampled method, then generate checks from the decided ones:
 
 ```bash
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar rules \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar rules \
   --src minibank-demo/src/main/java --classes minibank-demo/target/classes --rules minibank-demo/rules
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar checks \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar checks \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
 ```
 
@@ -89,7 +99,7 @@ With Claude (`rulekeeper-ai-claude`):
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL can point at your own gateway
-java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar:rulekeeper-ai-claude/target/rulekeeper-ai-claude-0.1.0-SNAPSHOT.jar:rulekeeper-ai-claude/target/lib/*" \
+java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0.jar:rulekeeper-ai-claude/target/rulekeeper-ai-claude-0.1.0.jar:rulekeeper-ai-claude/target/lib/*" \
   rulekeeper.cli.Main propose --src minibank-demo/src/main/java --rules minibank-demo/rules --proposer claude
 ```
 
@@ -97,7 +107,7 @@ With Gemini (`rulekeeper-ai-gemini`), using a Gemini API key from Google AI Stud
 
 ```bash
 export GOOGLE_API_KEY=...   # create one at https://aistudio.google.com/apikey
-java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar:rulekeeper-ai-gemini/target/rulekeeper-ai-gemini-0.1.0-SNAPSHOT.jar:rulekeeper-ai-gemini/target/lib/*" \
+java -cp "rulekeeper-core/target/rulekeeper-core-0.1.0.jar:rulekeeper-ai-gemini/target/rulekeeper-ai-gemini-0.1.0.jar:rulekeeper-ai-gemini/target/lib/*" \
   rulekeeper.cli.Main propose --src minibank-demo/src/main/java --rules minibank-demo/rules --proposer gemini
 ```
 
@@ -113,7 +123,7 @@ The demo's rules are marked `unknown` by the demo setup, not approved by a perso
 ## Review screen
 
 ```bash
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar review \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar review \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --reviewer "Your Name"
 # open http://127.0.0.1:8765/
 ```
@@ -160,16 +170,16 @@ An auditor needs to know which rules the code must follow, who decided each one,
 
 ```bash
 # once: make a key pair (Ed25519, the JDK's own implementation; no outside service)
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar keygen --out ~/rulekeeper-keys
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar keygen --out ~/rulekeeper-keys
 
 # after the build: write evidence.json, evidence.md and the signature evidence.json.sig
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar evidence \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar evidence \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --checks minibank-demo/src/test/java \
   --test-reports minibank-demo/target/surefire-reports --pit-report minibank-demo/target/pit-reports/mutations.xml \
   --commit "$(git rev-parse HEAD)" --private-key ~/rulekeeper-keys/private-key.pem --out target/evidence
 
 # the auditor: is it signed by the expected key, and do today's files still match it?
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar verify-evidence \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar verify-evidence \
   --evidence target/evidence/evidence.json --public-key public-key.pem \
   --rules minibank-demo/rules --src minibank-demo/src/main/java --checks minibank-demo/src/test/java
 ```

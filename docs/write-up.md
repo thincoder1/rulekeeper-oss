@@ -141,7 +141,7 @@ You need JDK 21 or newer and Maven 3.9 or newer.
 
 ```bash
 mvn verify
-java -jar rulekeeper-core/target/rulekeeper-core-0.1.0-SNAPSHOT.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.1.0.jar sample \
   --src minibank-demo/src/main/java --classes minibank-demo/target/classes --out target/rulekeeper-out
 ./scripts/check-planted-bugs.sh
 ```
