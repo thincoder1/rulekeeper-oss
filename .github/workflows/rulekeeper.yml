@@ -31,7 +31,7 @@ jobs:
 
       - name: Rules valid and generated checks up to date
         run: |
-          java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar checks \
+          java -jar rulekeeper-core/target/rulekeeper-core-0.2.0.jar checks \
             --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
           if [ -n "$(git status --porcelain -- minibank-demo/src/test/java)" ]; then
             echo "::error::Generated checks are out of date with the rule files. Run the checks command and commit the result."
@@ -72,7 +72,7 @@ jobs:
           if [ "${{ github.event_name }}" != "pull_request" ] && [ -f minibank-demo/target/pit-reports/mutations.xml ]; then
             pit=(--pit-report minibank-demo/target/pit-reports/mutations.xml)
           fi
-          java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar evidence \
+          java -jar rulekeeper-core/target/rulekeeper-core-0.2.0.jar evidence \
             --src minibank-demo/src/main/java --rules minibank-demo/rules --checks minibank-demo/src/test/java \
             --test-reports minibank-demo/target/surefire-reports ${pit[@]+"${pit[@]}"} \
             --commit "${{ github.sha }}" --private-key-env RULEKEEPER_SIGNING_KEY --out target/evidence

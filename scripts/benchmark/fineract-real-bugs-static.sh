@@ -12,7 +12,7 @@ set -euo pipefail
 FINERACT=${1:?usage: $0 <fineract clone> [out dir]}
 OUT=${2:-target/benchmark/fineract-real-bugs}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-RK="$ROOT/rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar"
+RK="$ROOT/rulekeeper-core/target/rulekeeper-core-0.2.0.jar"
 [ -f "$RK" ] || { echo "Build RuleKeeper first: mvn -q package -pl rulekeeper-core"; exit 2; }
 
 # fix commit | Jira issue | module | what was wrong
