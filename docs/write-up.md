@@ -123,7 +123,7 @@ setters the source does not declare, as side effects.
 built. Joda-Money went from 0 to 72 of 79 methods. Fineract hardly moved, because its `Money` reads the tenant's
 settings when it is built, so RuleKeeper refuses it. The work also showed two mistakes in version 0.1.0: 6 of the 61
 Fineract methods above had recorded memory addresses instead of results, and 13 of the others reached shared state or
-changed another object through a different class, so they should not have been run. Both are fixed after 0.1.0. The
+changed another object through a different class, so they should not have been run. Both are fixed in 0.2.0. The
 [benchmark update](benchmark/README.md#update-23-december-2026-declared-value-types) has the numbers.
 
 ## What this means
@@ -148,7 +148,7 @@ You need JDK 21 or newer and Maven 3.9 or newer.
 
 ```bash
 mvn verify
-java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0.jar sample \
   --src minibank-demo/src/main/java --classes minibank-demo/target/classes --out target/rulekeeper-out
 ./scripts/check-planted-bugs.sh
 ```

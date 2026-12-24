@@ -255,7 +255,7 @@ Two mistakes in version 0.1.0 made its Fineract numbers look better than they we
   mentions this; it had not been counted. In 10 of the 17, most inputs ended in "No tenant context available", which
   shows the tenant's settings were being looked up.
 
-Both are fixed after version 0.1.0. Every method is now followed through all project classes before it is run, with or
+Both are fixed in version 0.2.0. Every method is now followed through all project classes before it is run, with or
 without a types file. The 17 are refused, and so is one more whose calls could not be followed.
 
 | Without a types file | Version 0.1.0: ran | Now: ran | Two or more results |
@@ -309,10 +309,10 @@ The real-bug check reads source only and needs no Fineract build. The other numb
 
 ```bash
 # scan one module
-java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar scan \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0.jar scan \
   --src ~/rulekeeper-bench/fineract/fineract-loan/src/main/java --out out/fineract-loan
 # Joda-Money: build with mvn compile, then
-java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0.jar sample \
   --src joda-money/src/main/java --classes joda-money/target/classes --out out/joda
 ```
 
