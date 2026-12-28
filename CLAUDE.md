@@ -51,11 +51,11 @@ refused (tenant rounding through a ThreadLocal), so real bugs by running stay 0 
 Found in v0.1.0: 7 Fineract tables recorded memory addresses, and 17 of 89 methods run reached shared state through
 another class.
 
-Every method followed (23 Dec 2026, branch `trace-every-method`): the `CallTracer` check now runs with or without
+Every method followed (23 Dec 2026, PR #4): the `CallTracer` check now runs with or without
 `--types`; enum constants are read only after the enum's own code is judged; `--follow-src` works on its own and the
 report asks for it when source is missing. Without a types file Fineract core runs 30 methods, loan 41 (9 without
-`--follow-src`), progressive-loan 0. Generated checks do not repeat the check. Version is now 0.2.0-SNAPSHOT, and
-evidence takes the version from the jar.
+`--follow-src`), progressive-loan 0. Generated checks do not repeat the check. Evidence
+takes the version from the jar.
 
 ## Layout
 
@@ -119,13 +119,13 @@ docs/                           sample outputs; docs/benchmark (real-code benchm
 
 ```bash
 mvn verify
-java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar sample \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0.jar sample \
   --src minibank-demo/src/main/java --classes minibank-demo/target/classes --out target/rulekeeper-out
 ./scripts/check-planted-bugs.sh
 ./scripts/check-generated-checks.sh
 ./scripts/check-mutation-gate.sh   # optional git ref: only methods changed since it
 # after changing rules: regenerate checks
-java -jar rulekeeper-core/target/rulekeeper-core-0.2.0-SNAPSHOT.jar checks \
+java -jar rulekeeper-core/target/rulekeeper-core-0.2.0.jar checks \
   --src minibank-demo/src/main/java --rules minibank-demo/rules --out minibank-demo/src/test/java
 ```
 
